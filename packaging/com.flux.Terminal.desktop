@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Flux Terminal
+Comment=Native Linux terminal
+Exec=flux-app
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;terminal;command line;

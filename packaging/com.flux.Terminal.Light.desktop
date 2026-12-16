@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Flux Terminal
+GenericName=Terminal
+Comment=Native Linux terminal
+Exec=flux-app-light
+TryExec=flux-app-light
+Icon=com.flux.Terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;command line;
+StartupNotify=true
+StartupWMClass=flux-app-light

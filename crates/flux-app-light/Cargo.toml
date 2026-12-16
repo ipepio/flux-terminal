@@ -1,0 +1,25 @@
+[package]
+name = "flux-app-light"
+version = "0.1.0"
+edition = "2024"
+description = "Flux P1.2: candidato de UI ligero (winit + softbuffer + cosmic-text) sobre flux-terminal, opt-in; no es el frontend principal"
+license = "MIT"
+
+[[bin]]
+name = "flux-app-light"
+path = "src/main.rs"
+
+[dependencies]
+flux-files = { path = "../flux-files" }
+flux-terminal = { path = "../flux-terminal" }
+flux-workspace = { path = "../flux-workspace" }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen", "x11"] }
+softbuffer = { version = "=0.4.8", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
+cosmic-text = "=0.19.0"
+arboard = { version = "=3.6.1", default-features = false, features = ["wayland-data-control"] }
+flux-agent = { path = "../flux-agent", optional = true }
+
+[features]
+# Compositor de texto opt-in del agente: sin esta feature, light no arrastra
+# reqwest ni el cliente del agente.
+agent-ui = ["dep:flux-agent"]

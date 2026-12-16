@@ -1,0 +1,11 @@
+[package]
+name = "flux-app"
+version = "0.1.0"
+edition = "2021"
+description = "Flux P0: ventana nativa GPUI sobre el núcleo PTY"
+license = "MIT"
+
+[dependencies]
+flux-terminal = { path = "../flux-terminal" }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }

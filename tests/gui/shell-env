@@ -1,0 +1,70 @@
+printf '%s\n' "$$" >"$FLUX_SHELL_PID"
+fxsep=' '
+p() { pwd >>"$FLUX_PROBE"; }
+u() { printf '%s %s\n' "$1" "$2" >>"$FLUX_PROBE"; }
+s() { stty size >>"$FLUX_PROBE"; }
+w() { printf 'sleep-start\n' >>"$FLUX_PROBE"; sleep 10; printf 'sleep-finished\n' >>"$FLUX_PROBE"; }
+k() { printf 'responsive\n' >>"$FLUX_PROBE"; }
+l() { sleep 20; }
+f() { printf 'stress-start\n' >>"$FLUX_PROBE"; yes 'The quick brown fox jumps — áñ 世界 — 0123456789..!'; }
+q() { printf 'responsive-after-stress\n' >>"$FLUX_PROBE"; }
+b() { printf '%s=%s\n' "$1" "$$" >>"$FLUX_PROBE"; }
+h() { printf '%s=%s\n' "$1" "$(stty size)" >>"$FLUX_PROBE"; }
+g() {
+    b background-start
+    sleep 2
+    printf 'flux-tab-output-áñ\n'
+    b background-end
+}
+m() { printf '\033[2J\033[Hflux-copy áñ 世界\n'; printf 'selection-fixture-ready\n' >>"$FLUX_PROBE"; }
+vv() { vim -Nu NONE -n -- "$XDG_RUNTIME_DIR/vim-roundtrip"; b vim-exit; }
+tm() { tmux -u -S "$XDG_RUNTIME_DIR/flux-tmux" -f /dev/null new-session /bin/sh; b tmux-exit; }
+ht() { htop --no-color; b htop-exit; }
+# Isolated test identity and host key. ProxyCommand uses stdio, no listener
+# and no access to the user's ssh config, agent, or known_hosts.
+ss() {
+    run=$XDG_RUNTIME_DIR
+    ssh -tt -F /dev/null -o "ProxyCommand=$FLUX_TEST_SSHD -i -e -f $run/sshd_config 2>$run/sshd.log" \
+        -o "UserKnownHostsFile=$run/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+        -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none \
+        -i "$run/identity" flux-fixture "echo \$\$ > '$run/ssh-ready'; exec /bin/sh -i"
+    test "$?" -eq 0 && b ssh-exit
+}
+# Fixed OSC fixture, never sends command input back to the PTY.
+o() { printf '\033]133;A\007\033]133;B\007\033]133;C\007\033]133;D;%d\033\\' "$1"; b "osc-$1"; }
+# Verify exact arrow bytes in DEC application/normal cursor modes.
+a() {
+    saved=$(stty -g) || return
+    stty raw -echo || return
+    printf '\033[?1h'
+    b arrow-app-ready
+    arrow=$(dd bs=1 count=3 status=none | od -An -tx1)
+    printf 'arrow-app=%s\n' "$arrow" >>"$FLUX_PROBE"
+    printf '\033[?1l'
+    b arrow-normal-ready
+    arrow=$(dd bs=1 count=3 status=none | od -An -tx1)
+    printf 'arrow-normal=%s\n' "$arrow" >>"$FLUX_PROBE"
+    stty "$saved"
+}
+# Fixed visible load: 100 updates at 50 Hz, 120x24 cells, independent of PTY size.
+j() {
+    python3 -c '
+import os, time
+row = (b"Flux-0123456789 / abcdefghijklmnopqrstuvwxyz " * 3)[:120]
+body = b"\r\n".join([row] * 23)
+start = time.monotonic()
+for i in range(100):
+    os.write(1, b"\033[H%03d" % i + row[3:] + b"\r\n" + body)
+    time.sleep(max(0, start + (i + 1) / 50 - time.monotonic()))
+' && printf 'redraw-done\n' >>"$FLUX_PROBE"
+}
+# Benchmark writes one fixed 4 MiB payload into the PTY, then acknowledges
+# completion of the pipeline. Terminal presentation is intentionally unmeasured.
+z() { printf 'key\n' >>"$FLUX_PROBE"; }
+y() {
+    LC_ALL=C yes '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' | head -c 4194304
+    printf '\n'
+    printf 'output-done\n' >>"$FLUX_PROBE"
+}
+PROMPT_COMMAND='history -a'
+PS1='flux-test> '

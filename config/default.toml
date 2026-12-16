@@ -1,0 +1,56 @@
+# Copy to $XDG_CONFIG_HOME/flux/config.toml (or ~/.config/flux/config.toml).
+# Use --config PATH to choose another file. Ctrl+Shift+, reloads it.
+
+[terminal]
+font_family = "" # Empty: system Monospace; a custom family may have up to 64 characters.
+font_size = 14.0 # Logical pixels; 8–32. Ctrl+= / Ctrl+- / Ctrl+0 zoom/reset.
+line_height = 1.2 # Font-size multiplier; 1.0–2.0.
+padding = 6 # Inner terminal margin in pixels; 0–32.
+cursor_style = "block" # block, beam or underline (for the VT block cursor).
+scrollback_lines = 4000 # Search budget, subject to the backend's retained history.
+shell = "" # Empty uses $SHELL; applies to newly launched shells.
+
+[theme]
+# flux-dark, tokyo-night, catppuccin-mocha, gruvbox-dark, flux-light.
+preset = "flux-dark"
+# Optional "#RRGGBB" overrides are applied after the preset regardless of order.
+# Tokens: bg, outer_bg, surface, panel, topbar_bg, crumb_bg, chrome_bg,
+# header_bg, header_focused_bg, drawer_bg, line, pane_border, focus_border,
+# accent, tab_accent, sel_bg, sel_fg, text, bright, muted, line_num, dim,
+# green, yellow, red, blue, orange, cyan, magenta, ansi_0 through ansi_15.
+# accent = "#a9a0f7"
+
+[ui]
+compact = true # Put the path and branch in the status bar when visible.
+show_topbar = true # Command palette and Settings icons in the tab bar.
+show_tabbar = true
+show_crumbbar = true # Working directory and Git branch.
+show_pane_headers = true
+show_statusbar = true
+drawer_open = false
+drawer_width = 340 # Pixels; 200–800, also constrained by available space.
+pane_gap = 6 # Pixels between neighboring panes (and the outer card margin); 0–16.
+
+[keybindings]
+# Exact modifiers (at least Ctrl or Alt). Fixed clipboard/navigation, font
+# zoom and modal approval/cancel gestures take precedence over remaps.
+new_tab = "Ctrl+Shift+T"
+close_tab = "Ctrl+Shift+W"
+split_right = "Ctrl+Shift+E"
+split_down = "Ctrl+Shift+O"
+close_pane = "Ctrl+Shift+Q"
+toggle_drawer = "Ctrl+Shift+F"
+refresh_drawer = "Ctrl+Shift+R"
+command_palette = "Ctrl+Shift+P"
+search = "Ctrl+Shift+S"
+zoom_pane = "Ctrl+Shift+Z"
+rename_tab = "Ctrl+Shift+N"
+blocks = "Ctrl+Shift+B"
+agent = "Ctrl+Shift+A" # Requires the agent-ui feature.
+reload_config = "Ctrl+Shift+,"
+
+[agent]
+# Optional defaults. FLUX_AGENT_ENDPOINT and FLUX_AGENT_MODEL take precedence.
+# No credentials belong in this file.
+endpoint = ""
+model = ""

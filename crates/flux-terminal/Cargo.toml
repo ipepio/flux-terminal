@@ -1,0 +1,9 @@
+[package]
+name = "flux-terminal"
+version = "0.1.0"
+edition = "2021"
+description = "Flux P0: núcleo de terminal PTY (alacritty_terminal), sin UI"
+license = "MIT"
+
+[dependencies]
+alacritty_terminal = { version = "=0.26.0", default-features = false }

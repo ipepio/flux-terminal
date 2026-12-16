@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/flux-terminal",
+    "crates/flux-app",
+    "crates/flux-app-light",
+    "crates/flux-workspace",
+    "crates/flux-files",
+    "crates/flux-agent",
+]
+exclude = ["vendor/alacritty_terminal-0.26.0", "vendor/vte-0.15.0"]
+
+[patch.crates-io]
+alacritty_terminal = { path = "vendor/alacritty_terminal-0.26.0" }
+vte = { path = "vendor/vte-0.15.0" }

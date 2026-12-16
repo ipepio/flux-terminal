@@ -1,0 +1,39 @@
+name: Linux checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
+            libxcb-xkb-dev libfontconfig1-dev libasound2-dev libudev-dev libssl-dev \
+            libx11-dev libxtst-dev libxcursor1 xvfb fonts-dejavu-core ca-certificates
+      - name: Install pinned toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+      - name: Offline build and test after fetching the locked dependencies
+        run: |
+          cargo fetch --locked
+          FLUX_OFFLINE=1 bash scripts/check.sh
+      - name: Local SSE and native X11 (virtual) smoke tests
+        run: |
+          python3 tests/agent_cli.py target/release/flux-agent
+          timeout 35 bash tests/gui/xvfb-smoke.sh target/release/flux-app-light
+      - name: Build local tarball and inventory
+        run: bash scripts/package-linux.sh target/release "$RUNNER_TEMP/flux-linux.tar.gz"
+      - name: Dependency audit
+        run: |
+          cargo install cargo-audit --version 0.22.1 --locked --root "$RUNNER_TEMP/flux-ci-tools"
+          "$RUNNER_TEMP/flux-ci-tools/bin/cargo-audit" audit
