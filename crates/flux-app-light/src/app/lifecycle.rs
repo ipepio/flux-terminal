@@ -17,6 +17,7 @@ use winit::dpi::LogicalSize;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
+use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::window::{Window, WindowId};
 
 use crate::{blocks, clipboard, config, drawer, layout_file, palette, search, settings, tabs};
@@ -268,9 +269,15 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> ApplicationHandler<UiEvent> 
         if self.surface.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
-            .with_title("flux-app-light")
-            .with_inner_size(LogicalSize::new(900.0, 600.0));
+        // Coincide con packaging/com.flux.Flux.desktop: app_id en Wayland
+        // y WM_CLASS en X11 comparten platform_specific.name en winit 0.30.
+        let attrs = WindowAttributesExtWayland::with_name(
+            Window::default_attributes()
+                .with_title("flux-app-light")
+                .with_inner_size(LogicalSize::new(900.0, 600.0)),
+            "com.flux.Flux",
+            "com.flux.Flux",
+        );
         let window = Rc::new(event_loop.create_window(attrs).expect("crear ventana"));
         window.set_ime_allowed(true);
         // Scale factor real al crear la ventana: no depender de recibir un

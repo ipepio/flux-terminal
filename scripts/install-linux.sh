@@ -10,7 +10,7 @@ Usage: scripts/install-linux.sh [--release-dir DIR] [--force]
 
 Install the existing release for the current user (never uses sudo):
   binary   ${XDG_BIN_DIR:-$HOME/.local/bin}/flux-app-light
-  desktop  ${XDG_DATA_HOME:-$HOME/.local/share}/applications/com.flux.Terminal.Light.desktop
+  desktop  ${XDG_DATA_HOME:-$HOME/.local/share}/applications/com.flux.Flux.desktop
   icon     ${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/com.flux.Terminal.png
   icon-svg ${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/com.flux.Terminal.svg
   symbolic ${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/com.flux.Terminal-symbolic.svg
@@ -22,6 +22,10 @@ Options:
   --force            Atomically replace existing regular binary/desktop/icon
                      files owned by this app; never touches an existing config
   --help             Show this help
+
+Removes the old com.flux.Terminal.desktop and com.flux.Terminal.Light.desktop
+launchers only if they are regular files recognized as previous Flux
+Terminal launchers.
 EOF
 }
 
@@ -89,7 +93,7 @@ if [[ -L $src_bin || ! -f $src_bin || ! -x $src_bin ]]; then
 fi
 
 src_config=$root/config/default.toml
-src_desktop=$root/packaging/com.flux.Terminal.Light.desktop
+src_desktop=$root/packaging/com.flux.Flux.desktop
 src_icon=$root/packaging/com.flux.Terminal.png
 src_svg=$root/packaging/com.flux.Terminal.svg
 src_symbolic=$root/packaging/com.flux.Terminal-symbolic.svg
@@ -123,7 +127,11 @@ icon_dir=$data_home/icons/hicolor/512x512/apps
 scalable_dir=$data_home/icons/hicolor/scalable/apps
 cfg_dir=$config_home/flux
 bin_target=$bin_dir/flux-app-light
-desktop_target=$appl_dir/com.flux.Terminal.Light.desktop
+desktop_target=$appl_dir/com.flux.Flux.desktop
+legacy_desktops=(
+    "$appl_dir/com.flux.Terminal.desktop"
+    "$appl_dir/com.flux.Terminal.Light.desktop"
+)
 icon_target=$icon_dir/com.flux.Terminal.png
 icon_svg_target=$scalable_dir/com.flux.Terminal.svg
 icon_symbolic_target=$scalable_dir/com.flux.Terminal-symbolic.svg
@@ -159,6 +167,18 @@ walk_dir() {
             }
         fi
     done
+}
+
+is_legacy_flux_desktop() {
+    local file=$1
+    [[ -f $file && ! -L $file ]] || return 1
+    grep -Fxq -- 'Exec=flux-app-light' "$file" || return 1
+    grep -Fxq -e 'Name=Flux Terminal' -e 'Name=Flux Terminal (Light)' -- "$file" || return 1
+    grep -Fxq \
+        -e 'Icon=com.flux.Terminal' \
+        -e 'Icon=utilities-terminal' \
+        -e 'StartupWMClass=com.flux.Terminal' \
+        -- "$file"
 }
 
 validate_target() {
@@ -307,6 +327,23 @@ for ((i = 0; i < ${#names[@]}; i++)); do
     committed[i]=1
 done
 
+legacy_removed=()
+for legacy_desktop in "${legacy_desktops[@]}"; do
+    if [[ -L $legacy_desktop ]]; then
+        printf 'warning: legacy launcher is a symlink; left untouched: %s\n' "$legacy_desktop" >&2
+    elif [[ -e $legacy_desktop ]]; then
+        if [[ -f $legacy_desktop ]] && is_legacy_flux_desktop "$legacy_desktop"; then
+            if rm -f -- "$legacy_desktop"; then
+                legacy_removed+=("$legacy_desktop")
+            else
+                printf 'warning: could not remove legacy launcher; left untouched: %s\n' "$legacy_desktop" >&2
+            fi
+        else
+            printf 'warning: legacy launcher not recognized; left untouched: %s\n' "$legacy_desktop" >&2
+        fi
+    fi
+done
+
 if command -v update-desktop-database >/dev/null 2>&1; then
     if ! update-desktop-database "$appl_dir" >/dev/null 2>&1; then
         printf 'warning: update-desktop-database failed (non-fatal)\n' >&2
@@ -330,6 +367,11 @@ for ((i = 0; i < ${#names[@]}; i++)); do
 done
 if ((cfg_exists)); then
     printf '  %-9s %s (preserved existing)\n' 'config:' "$cfg_target"
+fi
+if ((${#legacy_removed[@]})); then
+    for legacy_desktop in "${legacy_removed[@]}"; do
+        printf '  %-9s %s (legacy removed)\n' 'legacy:' "$legacy_desktop"
+    done
 fi
 if ((on_path)); then
     printf 'Launch: flux-app-light\n'

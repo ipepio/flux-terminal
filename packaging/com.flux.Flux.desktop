@@ -10,4 +10,4 @@ Terminal=false
 Categories=System;TerminalEmulator;
 Keywords=shell;command line;
 StartupNotify=true
-StartupWMClass=flux-app-light
+StartupWMClass=com.flux.Flux

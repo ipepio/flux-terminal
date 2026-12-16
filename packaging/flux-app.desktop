@@ -1,9 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Flux Terminal
-Comment=Native Linux terminal
+Name=Flux Terminal (GPUI)
+Comment=Native Linux terminal (GPUI baseline)
 Exec=flux-app
+TryExec=flux-app
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;
-Keywords=shell;terminal;command line;
+Keywords=shell;command line;

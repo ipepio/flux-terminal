@@ -10,7 +10,9 @@ use crate::painter::{Painter, pack};
 use crate::panes::PixelRect;
 use crate::renderer;
 
-use super::geometry::{BTN_PAD_X, CARD_RADIUS, Layout, PAD, layout, section_tab_rect};
+use super::geometry::{
+    BTN_PAD_X, CARD_RADIUS, Layout, PAD, body_row_height, layout, section_tab_rect,
+};
 use super::model::{Section, SettingsState};
 use crate::theme::Theme;
 
@@ -93,17 +95,19 @@ fn paint_header(painter: &mut Painter<'_>, lay: &Layout, row_h: i32) {
         painter.height,
         IconKind::Settings,
         lay.inner.x0 + PAD,
-        lay.header.y0 + (row_h - icon_size).max(0) / 2,
+        lay.header.y0 + ((lay.header.y1 - lay.header.y0) - icon_size).max(0) / 2,
         icon_size,
         pack(theme.accent),
         clip,
     );
-    painter.label_in_rect(
+    let text_x = lay.inner.x0 + PAD + icon_size + PAD;
+    painter.label(
         PixelRect {
-            x0: lay.inner.x0 + PAD + icon_size + PAD,
+            x0: text_x,
             x1: lay.close.x0 - PAD,
             ..lay.header
         },
+        text_x,
         "Settings",
         theme.bright,
     );
@@ -152,17 +156,19 @@ fn paint_tabs(painter: &mut Painter<'_>, lay: &Layout, state: &SettingsState, ro
             painter.height,
             section.icon(),
             tab.x0 + 8,
-            tab.y0 + (row_h - icon).max(0) / 2,
+            tab.y0 + ((tab.y1 - tab.y0) - icon).max(0) / 2,
             icon,
             pack(if selected { theme.accent } else { theme.muted }),
             Some((tab.x0, tab.y0, tab.x1, tab.y1)),
         );
-        painter.label_in_rect(
+        let tab_text_x = tab.x0 + 8 + icon + 6;
+        painter.label(
             PixelRect {
-                x0: tab.x0 + 8 + icon + 6,
+                x0: tab_text_x,
                 x1: tab.x1 - 4,
                 ..tab
             },
+            tab_text_x,
             section.title(),
             if selected { theme.sel_fg } else { theme.text },
         );
@@ -186,18 +192,19 @@ fn paint_rows(painter: &mut Painter<'_>, lay: &Layout, state: &SettingsState, ro
     }
     let editing = state.editing();
     let capturing = state.capturing();
+    let body_row_h = body_row_height(row_h);
     for visible in 0..lay.visible_rows {
         let row_index = lay.row_start + visible;
         if row_index >= fields.len() {
             break;
         }
         let field = fields[row_index];
-        let y0 = lay.body.y0 + visible as i32 * row_h;
+        let y0 = lay.body.y0 + visible as i32 * body_row_h;
         let band = PixelRect {
             x0: lay.body.x0,
             x1: lay.body.x1,
             y0,
-            y1: y0 + row_h,
+            y1: y0 + body_row_h,
         };
         let selected = row_index == state.row;
         if selected {
@@ -209,8 +216,9 @@ fn paint_rows(painter: &mut Painter<'_>, lay: &Layout, state: &SettingsState, ro
             x1: (band.x0 + label_w).min(band.x1 - PAD),
             ..band
         };
-        painter.label_in_rect(
+        painter.label(
             label_rect,
+            label_rect.x0,
             field.label(),
             if selected { theme.sel_fg } else { theme.text },
         );
@@ -230,7 +238,12 @@ fn paint_rows(painter: &mut Painter<'_>, lay: &Layout, state: &SettingsState, ro
         } else {
             theme.bright
         };
-        painter.label_in_rect(value_rect, &state.display_value(field), value_color);
+        painter.label(
+            value_rect,
+            value_rect.x0,
+            &state.display_value(field),
+            value_color,
+        );
     }
 }
 
@@ -247,12 +260,14 @@ fn paint_footer(painter: &mut Painter<'_>, lay: &Layout, state: &SettingsState) 
     );
     let text_right = lay.cancel.x0 - PAD;
     let (hint, hint_color) = footer_hint(state, theme);
-    painter.label_in_rect(
+    let hint_x = lay.inner.x0 + PAD;
+    painter.label(
         PixelRect {
-            x0: lay.inner.x0 + PAD,
-            x1: text_right.max(lay.inner.x0 + PAD),
+            x0: hint_x,
+            x1: text_right.max(hint_x),
             ..lay.footer
         },
+        hint_x,
         &hint,
         hint_color,
     );
@@ -315,12 +330,13 @@ fn paint_action_button(
             clip,
         );
     }
-    painter.label_in_rect(
+    painter.label(
         PixelRect {
             x0: rect.x0 + BTN_PAD_X,
             x1: rect.x1 - BTN_PAD_X,
             ..rect
         },
+        rect.x0 + BTN_PAD_X,
         label,
         foreground,
     );

@@ -34,7 +34,7 @@ bash scripts/install-linux.sh
 ```
 
 Instala `flux-app-light` en `~/.local/bin`, una entrada de menú **Flux Terminal**
-(`~/.local/share/applications/com.flux.Terminal.Light.desktop`) con sus iconos:
+(`~/.local/share/applications/com.flux.Flux.desktop`, `StartupWMClass=com.flux.Flux`) con sus iconos:
 PNG `~/.local/share/icons/hicolor/512x512/apps/com.flux.Terminal.png`, SVG a color
 `~/.local/share/icons/hicolor/scalable/apps/com.flux.Terminal.svg` y SVG simbólico
 `~/.local/share/icons/hicolor/scalable/apps/com.flux.Terminal-symbolic.svg`

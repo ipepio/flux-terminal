@@ -19,8 +19,8 @@ if [[ -f crates/flux-agent/Cargo.toml ]]; then
     install -m 755 "$release/flux-agent" "$pkg/bin/"
 fi
 install -m 644 README.md "$pkg/README.md"
-install -m 644 packaging/com.flux.Terminal.desktop "$pkg/share/applications/"
-install -m 644 packaging/com.flux.Terminal.Light.desktop "$pkg/share/applications/"
+install -m 644 packaging/com.flux.Flux.desktop "$pkg/share/applications/"
+install -m 644 packaging/flux-app.desktop "$pkg/share/applications/"
 install -m 644 packaging/com.flux.Terminal.png "$pkg/share/icons/hicolor/512x512/apps/"
 install -m 644 packaging/com.flux.Terminal.svg packaging/com.flux.Terminal-symbolic.svg "$pkg/share/icons/hicolor/scalable/apps/"
 install -m 644 config/default.toml "$pkg/share/flux/config/default.toml"
