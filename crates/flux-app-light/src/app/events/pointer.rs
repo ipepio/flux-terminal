@@ -186,6 +186,8 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
             // Repintado sin tocar `dirty` de contenido: el snapshot cacheado
             // se pinta con el nuevo resaltado.
             self.request_redraw();
+        } else {
+            self.input.selection.cancel_click();
         }
     }
 
@@ -484,9 +486,8 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
             }
             return;
         }
-        if self.tabs.visible() != Some(pane.session)
-            && self.tabs.focus_session(pane.session).is_ok()
-        {
+        let already_focused = self.tabs.visible() == Some(pane.session);
+        if !already_focused && self.tabs.focus_session(pane.session).is_ok() {
             self.reset_input_context();
         }
         let tracking = self.mouse_tracking(pane.session);
@@ -498,7 +499,15 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
             return;
         }
         if let Some(pos) = panes::cell_in_pane(&pane, x, y, &self.typography.metrics) {
-            self.input.selection.start(pane.session, pos);
+            let cursor =
+                if already_focused && self.modifiers.is_empty() && !self.input.ime_preedit() {
+                    self.panels
+                        .snapshot(pane.session)
+                        .and_then(|snap| snap.cursor)
+                } else {
+                    None
+                };
+            self.input.selection.start(pane.session, pos, cursor);
         }
         self.request_redraw();
     }
@@ -515,12 +524,67 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
         let Some((session, range)) = self.input.selection.finish_drag() else {
             return;
         };
+        if let Some(sid) = session
+            && self.place_cursor(sid, range.start)
+        {
+            self.input.selection.clear();
+            self.request_redraw();
+            return;
+        }
         // Copiar/adjuntar no depende de repintados: el texto exacto queda
         // congelado aunque la TUI repinte bajo el resaltado.
         let text = session.and_then(|sid| self.panels.extract_selection(sid, &range));
         self.input.selection.set_frozen_text(text);
         // Repintado sin tocar `dirty` de contenido.
         self.request_redraw();
+    }
+
+    /// Solo al soltar: un arrastre nunca emite teclas, ni si vuelve al origen.
+    fn place_cursor(&self, sid: SessionId, target: crate::selection::Position) -> bool {
+        let Some(cursor) = self.input.selection.click_cursor() else {
+            return false;
+        };
+        if !self.modifiers.is_empty()
+            || self.input.ime_preedit()
+            || !self.view.focused()
+            || self.focused_input() != Some(sid)
+            || self.panels.needs_refresh(sid)
+        {
+            return false;
+        }
+        let Some((x, y)) = self.input.mouse.pointer() else {
+            return false;
+        };
+        let panes = self.active_panes();
+        let Some(pane) = panes::pane_at(&panes, x, y).filter(|p| p.session == sid) else {
+            return false;
+        };
+        if panes::cell_in_pane(pane, x, y, &self.typography.metrics) != Some(target) {
+            return false;
+        }
+        let Some(snap) = self.panels.snapshot(sid) else {
+            return false;
+        };
+        let Some(proc) = self.tabs.session(sid) else {
+            return false;
+        };
+        if snap.cursor != Some(cursor)
+            || proc.handle.mode() != snap.mode
+            || proc.handle.scroll_info().0 != 0
+        {
+            return false;
+        }
+        let Some(steps) = crate::selection::cursor_steps(snap, target) else {
+            return false;
+        };
+        if steps == 0 {
+            return true;
+        }
+        let key =
+            crate::input::cursor_bytes(if steps < 0 { b'D' } else { b'C' }, snap.mode.app_cursor);
+        proc.handle
+            .write_input(&key.repeat(steps.unsigned_abs()))
+            .is_ok()
     }
 
     /// Botones distintos del izquierdo: nunca atraviesan un modal; el clic

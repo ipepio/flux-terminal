@@ -19,8 +19,9 @@ fd = 0
 old = termios.tcgetattr(fd)
 try:
     tty.setraw(fd)
+    os.write(1, b"\x1b[?2004h")
     emit("paste-probe-ready")
-    got_ctrl_v = False
+    count = 0
     end = time.time() + 10.0
     while time.time() < end:
         ready, _, _ = select.select([fd], [], [], 0.1)
@@ -29,9 +30,11 @@ try:
         data = os.read(fd, 1024)
         if not data or b"q" in data:
             break
-        if b"\x16" in data and not got_ctrl_v:
-            got_ctrl_v = True
-            emit("paste-ctrl-v=ok")
+        if data != b"\x16":
+            raise AssertionError("expected a single raw Ctrl+V")
+        count += 1
+        emit(f"paste-ctrl-v-{count}=ok")
+        if count == 1:
             types = subprocess.run(
                 ["wl-paste", "--list-types"], capture_output=True, timeout=2
             ).stdout.decode("utf-8", "replace")
@@ -43,5 +46,6 @@ try:
             ).stdout
             emit("paste-image=" + ("ok" if image.startswith(b"\x89PNG") else "missing"))
 finally:
+    os.write(1, b"\x1b[?2004l")
     termios.tcsetattr(fd, termios.TCSADRAIN, old)
     emit("paste-probe-exit")

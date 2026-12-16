@@ -443,9 +443,13 @@ if [[ ${FLUX_APP_PASTE_TEST:-0} == 1 ]]; then
     keys -k Return -s 150 "$run/paste_probe.sh" -k Return
     expect_line 'paste-probe-ready'
     keys -M ctrl -k v -m ctrl -s 400
-    expect_line 'paste-ctrl-v=ok'
+    expect_line 'paste-ctrl-v-1=ok'
     expect_line 'paste-image=ok'
     grep -E '^paste-types=.*image/png' "$FLUX_PROBE"
+    keys -M ctrl -M shift -k v -m shift -m ctrl
+    expect_line 'paste-ctrl-v-2=ok'
+    timeout 4 "$run/drag" "$((px + 300))" "$((py + 300))" "$((px + 300))" "$((py + 300))" "$ow" "$oh" right
+    expect_line 'paste-ctrl-v-3=ok'
     keys q
     expect_line 'paste-probe-exit'
     kill "$clip_owner" 2>/dev/null || true; wait "$clip_owner" || true; clip_owner=''
@@ -807,6 +811,19 @@ if [[ ${FLUX_APP_CURSOR_TEST:-0} == 1 ]]; then
     expect_line "arrow-normal-ready=$shell_pid"
     keys -k Down
     expect_line 'arrow-normal= 1b 5b 42'
+    # Bash Readline, with a known first row and no user configuration. A
+    # click inside the value must insert in the middle, not merely highlight.
+    printf '%s\n' 'bind "set enable-bracketed-paste on"' \
+        'printf "\\033[2J\\033[H"' 'echo click-ready >> "$FLUX_PROBE"' \
+        'read -er value' '[[ $value =~ ^a+Xa+$ && ${#value} == 17 ]] && echo click-inserted >> "$FLUX_PROBE"' > "$run/edit.sh"
+    keys "INPUTRC=/dev/null bash --norc $run/edit.sh" -k Return
+    expect_line click-ready
+    keys aaaaaaaaaaaaaaaa -s 300
+    read -r px py < <(hctl -j activewindow | jq -er --arg a "$address" 'select(.address == $a) | .at | @tsv')
+    read -r ow oh < <(hctl -j monitors | jq -er '.[0] | select(.scale == 1 and .x == 0 and .y == 0) | [.width, .height] | @tsv')
+    timeout 4 "$run/drag" "$((px + 70))" "$((py + 84))" "$((px + 70))" "$((py + 84))" "$ow" "$oh"
+    keys X -k Return
+    expect_line click-inserted
     hctl dispatch "hl.dsp.window.close({ window = 'address:$address' })"
     no_proc "$app"; wait "$app"; app=''
     no_proc "$shell_pid"
@@ -960,13 +977,19 @@ if [[ ${FLUX_APP_SPLITS_TEST:-0} == 1 ]]; then
     }
     keys -k Return
     mark_pane A0
+    mkdir "$run/split"
+    keys "cd $run/split" -k Return -s 150
     new_pane e A1
+    [[ /proc/${panes[A1]}/cwd -ef $run/split ]]
+    keys 'cd ..' -k Return -s 150
     new_pane o A2
+    [[ /proc/${panes[A2]}/cwd -ef $run ]]
     chord Prior
     expect_focus=A1
     keys 'b a1focused' -k Return
     expect_line "a1focused=${panes[$expect_focus]}"
     new_pane e A3
+    [[ /proc/${panes[A3]}/cwd -ef $run ]]
     new_pane t B0
     new_pane o B1
     new_pane t C0

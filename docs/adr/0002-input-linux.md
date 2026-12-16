@@ -1,0 +1,7 @@
+# ADR 0002 — Directorio de split y detección de imágenes en Linux
+
+Estado: aceptado para `flux-app-light`.
+
+- Al dividir, `flux-terminal` consulta el directorio del hijo local de la PTY mediante un descriptor de `/proc/<pid>` abierto antes de arrancar el event loop. Mantiene abierto el directorio hasta que el hijo nuevo hace `chdir` vía `/proc/self/fd`. El workspace recibe la ruta física, no el descriptor transitorio. Si la consulta falla se conserva el cwd de arranque. No se usa OSC 7, el título ni el texto de pantalla; tampoco se intenta resolver una ruta remota. Se conserva el formato del layout y el confinamiento del drawer.
+- Para los gestos de pegado local, consultar solo formatos ofrecidos desde el hilo de portapapeles. Declarar directamente `wl-clipboard-rs` y `x11rb` ya presentes vía `arboard` en el mismo binario y versiones. `arboard` no expone la lista; activar su decodificador leería y descomprimiría imágenes innecesariamente. No ejecutar utilidades externas ni guardar temporales. Acotar la espera del propietario X11 y el número de átomos. Si falla la detección, conservar la ruta de texto.
+- Ante una imagen compatible se transmite el atajo Ctrl+V, no bytes ni rutas. La aplicación local decide si lee el portapapeles, que puede haber cambiado entre consulta y lectura. En una aplicación sin esa función Ctrl+V tiene su significado normal, no necesariamente pegar. No se identifica a las aplicaciones por nombre ni se habilita OSC 52. No se modifica la autorización del agente de Flux.

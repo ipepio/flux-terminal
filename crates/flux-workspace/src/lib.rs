@@ -366,6 +366,16 @@ impl Workspace {
     /// primera rama y la segunda recibe una sesión nueva con el mismo `cwd`.
     /// Devuelve el ID de la sesión nueva.
     pub fn split_focused(&mut self, direction: Direction) -> Result<SessionId, WorkspaceError> {
+        self.split_focused_in(direction, None)
+    }
+
+    /// Si el runtime conoce el directorio actual, guardarlo como cwd de
+    /// arranque de la hoja nueva, sin cambiar la sesión original.
+    pub fn split_focused_in(
+        &mut self,
+        direction: Direction,
+        directory: Option<&std::path::Path>,
+    ) -> Result<SessionId, WorkspaceError> {
         let (tab_id, focused, cwd) = {
             let tab = self.active_tab().ok_or(WorkspaceError::NoActiveTab)?;
             if tab.leaves().len() >= MAX_LEAVES {
@@ -380,7 +390,7 @@ impl Workspace {
             }
             let cwd = tab
                 .session(focused)
-                .map(|s| s.cwd.clone())
+                .map(|s| directory.unwrap_or(&s.cwd).to_owned())
                 .ok_or(WorkspaceError::UnknownSession)?;
             (tab.id(), focused, cwd)
         };

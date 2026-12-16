@@ -28,6 +28,9 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::io;
 use std::io::Write as _;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -425,6 +428,11 @@ pub trait TerminalHandle {
         (0, 0)
     }
 
+    /// Directorio real del hijo local de la PTY, nunca la ruta de un OSC.
+    fn shell_directory(&self) -> Option<ShellDirectory> {
+        None
+    }
+
     /// Metadatos de shell no confiables, si la sesión los habilitó.
     fn shell_snapshot(&self) -> Option<ShellSnapshot> {
         None
@@ -438,7 +446,29 @@ pub trait TerminalHandle {
     fn shutdown(&mut self);
 }
 
+/// Se conserva el descriptor hasta el spawn. El nombre es para el modelo;
+/// chdir usa el directorio capturado incluso si se renombra entre medias.
+pub struct ShellDirectory {
+    dir: File,
+    path: PathBuf,
+}
+
+fn fd_path(file: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+impl ShellDirectory {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn spawn_path(&self) -> PathBuf {
+        fd_path(&self.dir)
+    }
+}
+
 struct FluxTerminal {
+    child_proc: Option<File>,
     term: Arc<FairMutex<Term<EventListener>>>,
     dims: CoreDimensions,
     sender: EventLoopSender,
@@ -563,6 +593,9 @@ fn spawn_with_options(
         drain_on_exit: true,
     };
     let pty = tty::new(&options, size, 0)?;
+    // Fijar /proc del hijo antes de que arranque el reaper: no resolver
+    // un PID potencialmente reutilizado cuando se pida el split.
+    let child_proc = File::open(format!("/proc/{}", pty.child().id())).ok();
 
     let shell = shell_integration.then(|| Arc::new(Mutex::new(ShellTracker::default())));
     let palette = Arc::new(Mutex::new(TerminalPalette::default()));
@@ -591,6 +624,7 @@ fn spawn_with_options(
     let handle = event_loop.spawn();
 
     Ok(FluxTerminal {
+        child_proc,
         term,
         dims: cfg,
         sender,
@@ -761,6 +795,13 @@ fn scroll_to_bottom_of<U: AlacrittyEventListener>(term: &mut Term<U>) {
 }
 
 impl TerminalHandle for FluxTerminal {
+    fn shell_directory(&self) -> Option<ShellDirectory> {
+        let dir = File::open(fd_path(self.child_proc.as_ref()?).join("cwd")).ok()?;
+        let path = std::fs::read_link(fd_path(&dir)).ok()?;
+        (path.is_absolute() && dir.metadata().ok()?.nlink() != 0)
+            .then_some(ShellDirectory { dir, path })
+    }
+
     fn write_input(&self, data: &[u8]) -> io::Result<()> {
         self.sender
             .send(Msg::Input(Cow::Owned(data.to_vec())))

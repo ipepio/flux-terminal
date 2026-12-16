@@ -33,13 +33,70 @@
 //! - Fuera del rango no se emite nada: sin relleno hasta el borde ni
 //!   espacios inventados.
 
-use flux_terminal::SnapshotCell;
+use flux_terminal::{SnapshotCell, VisibleSnapshot};
 
 /// Posición de celda en el espacio del snapshot visible (0-based).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
     pub row: usize,
     pub col: usize,
+}
+
+/// Distancia en pulsaciones, no en columnas. Solo cruzar filas unidas por
+/// wrap de la VT: arriba/abajo podrían recuperar comandos del historial.
+/// No hay protocolo de edición universal; limitar la emulación a editores
+/// de línea que anuncian bracketed paste en la pantalla normal.
+pub fn cursor_steps(snapshot: &VisibleSnapshot, mut target: Position) -> Option<isize> {
+    let mode = snapshot.mode;
+    if snapshot.scrollback_offset != 0
+        || !mode.bracketed_paste
+        || mode.mouse_tracking
+        || mode.alt_screen
+        || !mode.show_cursor
+        || mode.vi_mode
+    {
+        return None;
+    }
+    let cursor = snapshot.cursor?;
+    let row = snapshot.rows.get(target.row)?;
+    if row.get(target.col)?.wide_spacer {
+        target.col = target.col.checked_sub(1)?;
+    }
+    // Un clic en el relleno de la derecha va al final visible, sin ráfagas
+    // de flechas más allá del texto ni aceptar sugerencias por accidente.
+    if !row.last()?.style.wrapped && target.row >= cursor.row {
+        let end = row
+            .iter()
+            .rposition(|c| c.base != ' ' || c.wide_spacer)
+            .map_or(0, |i| i + 1);
+        let min = if target.row == cursor.row {
+            cursor.column
+        } else {
+            0
+        };
+        target.col = target.col.min(end.max(min));
+    }
+    let from = (cursor.row, cursor.column);
+    let to = (target.row, target.col);
+    let (start, end) = (from.min(to), from.max(to));
+    let mut steps = 0;
+    for r in start.0..=end.0 {
+        let line = snapshot.rows.get(r)?;
+        if r < end.0 && !line.last()?.style.wrapped {
+            return None;
+        }
+        let left = if r == start.0 { start.1 } else { 0 };
+        let right = if r == end.0 { end.1 } else { line.len() };
+        for cell in line.get(left..right)? {
+            if !cell.wide_spacer && !cell.leading_wide_spacer {
+                steps += 1;
+                if steps > 1024 {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(if to < from { -steps } else { steps })
 }
 
 /// Estado de la selección: celda de ancla (inicio del click/arrastre),
@@ -249,6 +306,55 @@ mod tests {
             wide_spacer: false,
             leading_wide_spacer: false,
         }
+    }
+
+    #[test]
+    fn clic_en_linea_activa_cuenta_glifos_y_solo_cruza_wrap() {
+        use flux_terminal::{CoreDimensions, CursorShape, SnapshotCursor, TerminalMode};
+        let mut snap = VisibleSnapshot {
+            dimensions: CoreDimensions::new(4, 2),
+            rows: vec![
+                vec![
+                    cell('a'),
+                    wide('界'),
+                    spacer(),
+                    combining('e', &['\u{301}']),
+                ],
+                vec![cell('b'), cell('c'), cell(' '), cell(' ')],
+            ],
+            cursor: Some(SnapshotCursor {
+                row: 1,
+                column: 1,
+                shape: CursorShape::Beam,
+            }),
+            mode: TerminalMode {
+                show_cursor: true,
+                bracketed_paste: true,
+                ..Default::default()
+            },
+            scrollback_offset: 0,
+        };
+        let target = Position { row: 0, col: 2 };
+        assert_eq!(cursor_steps(&snap, target), None);
+        assert_eq!(cursor_steps(&snap, Position { row: 1, col: 3 }), Some(1));
+        snap.rows[0][3].style.wrapped = true;
+        assert_eq!(cursor_steps(&snap, target), Some(-3));
+        snap.cursor.as_mut().unwrap().row = 0;
+        assert_eq!(cursor_steps(&snap, Position { row: 1, col: 1 }), Some(3));
+        snap.mode.mouse_tracking = true;
+        assert_eq!(cursor_steps(&snap, target), None);
+        snap.mode.mouse_tracking = false;
+        snap.mode.alt_screen = true;
+        assert_eq!(cursor_steps(&snap, target), None);
+        snap.mode.alt_screen = false;
+        snap.scrollback_offset = 1;
+        assert_eq!(cursor_steps(&snap, target), None);
+        snap.scrollback_offset = 0;
+        snap.mode.bracketed_paste = false;
+        assert_eq!(cursor_steps(&snap, target), None);
+        snap.mode.bracketed_paste = true;
+        snap.cursor = None;
+        assert_eq!(cursor_steps(&snap, target), None);
     }
 
     fn wide(base: char) -> SnapshotCell {

@@ -1,4 +1,4 @@
-//! Clipboard de TEXTO para `flux-app-light` (FLUX-P1-CLIP-01).
+//! Clipboard de texto y delegación de imágenes para `flux-app-light`.
 //!
 //! Dos mitades bien separadas:
 //!
@@ -26,7 +26,9 @@
 //!   secuencia cuyo control se eliminó (p. ej. `[3~` tras un ESC) pueden
 //!   sobrevivir: el saneo no reconstruye secuencias.
 //! - No hay OSC 52 ni sincronización con el clipboard del sistema más allá
-//!   de los gestos explícitos Ctrl+Shift+C / Ctrl+Shift+V.
+//!   de los gestos explícitos de copia y pegado (incluido clic derecho).
+
+mod formats;
 
 use std::sync::mpsc::{SyncSender, sync_channel};
 
@@ -39,6 +41,12 @@ pub fn spawn_worker(emit: impl Fn(ClipEvent) + Send + 'static) -> SyncSender<Cli
     std::thread::spawn(move || {
         let mut clipboard = None;
         while let Ok(cmd) = receiver.recv() {
+            if let ClipCmd::Paste(nonce) = cmd
+                && formats::offers_image()
+            {
+                emit(ClipEvent::PasteReady(nonce, Paste::Image));
+                continue;
+            }
             if clipboard.is_none() {
                 clipboard = arboard::Clipboard::new().ok();
             }
@@ -55,7 +63,7 @@ pub fn spawn_worker(emit: impl Fn(ClipEvent) + Send + 'static) -> SyncSender<Cli
                 ClipCmd::Paste(nonce) => match clipboard.get_text() {
                     Ok(text) => {
                         let sanitized = sanitize(&text, MAX_PASTE_BYTES);
-                        emit(ClipEvent::PasteReady(nonce, sanitized));
+                        emit(ClipEvent::PasteReady(nonce, Paste::Text(sanitized)));
                     }
                     Err(_) => emit(ClipEvent::Failed("no se pudo pegar")),
                 },
@@ -70,15 +78,31 @@ pub fn spawn_worker(emit: impl Fn(ClipEvent) + Send + 'static) -> SyncSender<Cli
 pub enum ClipCmd {
     /// Copiar texto (ya saneado y acotado) hacia el clipboard.
     Copy(String),
-    /// Pedir texto del clipboard; el hilo responde con este nonce.
+    /// Pedir un pegado; el hilo responde con este nonce.
     Paste(u64),
+}
+
+#[derive(Debug, Clone)]
+pub enum Paste {
+    Text(String),
+    Image,
+}
+
+impl Paste {
+    pub fn input(self, bracketed: bool) -> Option<Vec<u8>> {
+        match self {
+            Self::Image => Some(vec![0x16]), // Ctrl+V nunca va entre marcadores de texto.
+            Self::Text(text) if text.is_empty() => None,
+            Self::Text(text) => Some(wrap_paste(&text, bracketed)),
+        }
+    }
 }
 
 /// Resultado hilo → UI (lo transporta el proxy del event loop).
 #[derive(Debug, Clone)]
 pub enum ClipEvent {
-    /// Texto saneado y acotado para el nonce pedido.
-    PasteReady(u64, String),
+    /// Texto saneado y acotado o gesto de imagen para el nonce pedido.
+    PasteReady(u64, Paste),
     /// Fallo con un mensaje fijo; nunca incluye texto del portapapeles.
     Failed(&'static str),
 }
@@ -193,6 +217,18 @@ mod tests {
         assert_eq!(clean.len(), 7);
         // Tope 0: vacío.
         assert_eq!(sanitize("abc", 0), "");
+    }
+
+    #[test]
+    fn imagen_delega_ctrl_v_sin_bracketed_paste_ni_bytes_de_imagen() {
+        for bracketed in [true, false] {
+            assert_eq!(Paste::Image.input(bracketed), Some(vec![0x16]));
+            assert_eq!(Paste::Text(String::new()).input(bracketed), None);
+            assert_eq!(
+                Paste::Text("hola".into()).input(bracketed),
+                Some(wrap_paste("hola", bracketed))
+            );
+        }
     }
 
     /// Envoltura: modo normal crudo; bracketed paste con prefijo y sufijo.

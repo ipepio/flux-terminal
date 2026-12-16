@@ -330,7 +330,7 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> ApplicationHandler<UiEvent> 
                     self.request_redraw();
                 }
             }
-            UiEvent::Clip(clipboard::ClipEvent::PasteReady(nonce, text)) => {
+            UiEvent::Clip(clipboard::ClipEvent::PasteReady(nonce, paste)) => {
                 // Vigencia del resultado: nonce actual, foco y PTY visible
                 // viva. Un pegado tardío, tras perder foco, con la shell de
                 // la sesión visible muerta o tras un cambio de pestaña (nonce
@@ -341,16 +341,10 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> ApplicationHandler<UiEvent> 
                 if !self.input.paste.accepts(nonce, self.view.focused()) {
                     return;
                 }
-                if text.is_empty() {
-                    return;
-                }
-                // Modo vivo barato (sin snapshot completo): el bracketed
-                // paste decide la envoltura del pegado.
-                if let Some(proc) = self.tabs.session(sid) {
-                    let bracketed = proc.handle.mode().bracketed_paste;
-                    let _ = proc
-                        .handle
-                        .write_input(&clipboard::wrap_paste(&text, bracketed));
+                if let Some(proc) = self.tabs.session(sid)
+                    && let Some(bytes) = paste.input(proc.handle.mode().bracketed_paste)
+                {
+                    let _ = proc.handle.write_input(&bytes);
                 }
                 return;
             }

@@ -1,5 +1,11 @@
 # Roadmap
 
+## Entrada y paneles — posterior a 0.0.1
+
+`flux-app-light`: los splits heredan el directorio real de la shell local al dividir, también sin hooks; el pegado de imágenes delega `Ctrl+V` a la TUI y un clic en la línea activa mueve el cursor con flechas en editores compatibles. [Uso y límites](../README.md) · [Decisión técnica](adr/0002-input-linux.md). Sin cambios de formato del layout, de GPUI ni de permisos del agente.
+
+Pruebas en Arch: gate offline (285 pruebas del workspace y 238 con `agent-ui`, conjuntos solapados), `SPLITS`, `CURSOR` con Readline y `PASTE` con sonda sintética en Wayland y XWayland anidados. Xvfb validó entrada, resize y salida. Falta validar la lectura de imágenes en sesiones reales de Pi y Claude Code, otros escritorios y Ubuntu para esta revisión.
+
 ## Distribución 0.0.1 — Linux x86_64
 
 Primera [release de Flux Terminal](https://github.com/ipepio/flux-terminal/releases/tag/v0.0.1): variante ligera sin agente, compilada en Ubuntu 24.04 aislado, con instalador por usuario, iconos, configuración, licencias y `SHA256SUMS`. Se mantiene el baseline GPUI del [ADR 0001](adr/0001-linux-terminal-stack.md). [Requisitos, pruebas e incidencias](development/p6-validation.md#v001--linux-x86_64). El siguiente objetivo es evaluar macOS con hardware real. No hay un binario macOS en esta versión.

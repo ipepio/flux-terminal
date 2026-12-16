@@ -101,6 +101,12 @@ zoom de fuente y `Ctrl+Shift+,` recarga la configuración. El layout es opcional
 al restaurar arranca shells nuevas, sin reproducir comandos ni recuperar procesos
 vivos.
 
+Al dividir, la nueva shell arranca en el directorio físico actual de la shell
+local del panel enfocado, incluso después de `cd` y sin instalar hooks. Si Linux
+no permite consultarlo o el directorio ya no existe, se intenta la ruta de
+arranque del panel. No se replica el directorio remoto de SSH ni el de una
+aplicación que cambie de directorio internamente.
+
 La configuración TOML (`--config PATH` o `$XDG_CONFIG_HOME/flux/config.toml`)
 es estricta, no sigue symlinks y rechaza claves de secretos en texto claro.
 Incluye `[terminal]` (familia/tamaño/line-height/padding/estilo de cursor,
@@ -128,6 +134,12 @@ los gestos fijos de clipboard/aprobación/zoom mantienen prioridad).
   `Shift+PageUp/PageDown`, `Shift+Home/End` y `Ctrl+Shift+Arriba/Abajo` en pantalla
   normal. En pantalla alternativa o con mouse tracking las teclas siguen yendo a la
   PTY.
+- **Mover el cursor:** en el panel enfocado, haz clic izquierdo sin arrastrar
+  en la línea que estás editando. Flux envía flechas izquierda/derecha al soltar,
+  incluso entre filas unidas por ajuste automático. Funciona en pantalla normal
+  con cursor visible y *bracketed paste* activo (p. ej., Bash con Readline).
+  No salta a líneas del historial. Si una aplicación captura el ratón, como Pi
+  a pantalla completa, esa aplicación decide qué hace el clic.
 - **Selección persistente y agente:** al soltar el arrastre (o `Shift+arrastrar`
   si la app captura el ratón), el texto seleccionado se congela y el resaltado
   permanece aunque la TUI repinte o cambie la pantalla; solo se limpia con una
@@ -140,15 +152,17 @@ los gestos fijos de clipboard/aprobación/zoom mantienen prioridad).
   activa `?1000h/?1002h/?1003h`, los clics, arrastres, rueda y (en modo 1003) el
   hover se reenvían a la PTY en SGR `?1006h` (o fallback clásico X10), con
   modificadores y coordenadas de celda 1-based; `?1007h` traduce la rueda en
-  pantalla alternativa a flechas. **Clic derecho** en el terminal pega localmente el
-  texto del portapapeles (en shells y TUIs; `Shift+clic derecho` reenvía el botón a
-  la app que capture el ratón). En Pi a pantalla completa, **arrastra sin Shift**
+  pantalla alternativa a flechas. `Shift+clic derecho` reenvía el botón a
+  la app que capture el ratón. En Pi a pantalla completa, **arrastra sin Shift**
   para seleccionar con Pi: al soltar, Pi copia por defecto (`fullscreenCopyOnSelect`).
   Para seleccionar con Flux en su lugar, usa `Shift+arrastrar` y `Ctrl+Shift+C`.
-  `Ctrl+Shift+V` pega texto. Todas las letras
-  `Ctrl+<letra>` se envían como su código de control (p. ej. `Ctrl+V` = `0x16`), lo
-  que permite a Pi/TUIs pegar imágenes: Pi ejecuta `wl-paste` sobre el portapapeles
-  de la sesión y convierte la imagen en una ruta temporal.
+- **Pegar texto o imágenes:** `Ctrl+Shift+V` o clic derecho en el panel enfocado.
+  Si el portapapeles ofrece una imagen PNG, JPEG, WebP o GIF, Flux envía `Ctrl+V`
+  (`0x16`) a la aplicación en vez de pegar texto. `Ctrl+V` directo sigue funcionando
+  sin consultar formatos. La aplicación debe admitir ese atajo y tener acceso al
+  portapapeles local (en Pi, comprueba `wl-paste` en Wayland o `xclip` en X11).
+  Copiar la ruta de un archivo no equivale a copiar la imagen. Flux no escribe
+  archivos temporales ni envía píxeles por la PTY o a través de SSH.
 - **Consultas de terminal (colores/DA):** la VT responde de forma acotada a OSC
   10/11/4 (colores foreground/background/paleta), DA1/DA2 y DSR/modos mediante una
   escritura no bloqueante única de ≤512 bytes por respuesta (sin cola; si la PTY no

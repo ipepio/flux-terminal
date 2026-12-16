@@ -286,7 +286,7 @@ impl TabStore {
     }
 
     /// Split de la hoja enfocada: la sesión nueva recibe su propia PTY real
-    /// con el `cwd` explícito de la sesión enfocada y queda enfocada.
+    /// con el cwd vivo de la shell local (o el de arranque si no está disponible).
     ///
     /// Si el spawn falla, la topología se revierte (`close_leaf` colapsa la
     /// rama) y el foco no cambia: no queda estado fantasma. Los IDs del
@@ -298,15 +298,21 @@ impl TabStore {
         shell: &str,
         factory: NotifyFactory<'_>,
     ) -> Result<SessionId, io::Error> {
-        let cwd = self
+        let source = self
             .workspace
             .active_tab()
             .and_then(|tab| tab.session(tab.focused_session()))
-            .map(|s| s.cwd.clone())
             .ok_or_else(|| io::Error::other("workspace: sesión enfocada sin cwd"))?;
+        let directory = self
+            .session(source.id)
+            .filter(|proc| proc.exited.is_none())
+            .and_then(|proc| proc.handle.shell_directory());
+        let cwd = directory
+            .as_ref()
+            .map_or_else(|| source.cwd.clone(), |dir| dir.spawn_path());
         let new = self
             .workspace
-            .split_focused(direction)
+            .split_focused_in(direction, directory.as_ref().map(|dir| dir.path()))
             .map_err(|err| io::Error::other(format!("workspace: {err:?}")))?;
         if let Err(err) = self.spawn_session(new, &cwd, shell, factory) {
             // Reversión de topología: la rama colapsa y se conserva el foco.
@@ -691,6 +697,67 @@ mod tests {
 
         store.shutdown_all();
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn split_hereda_cd_real_sin_hooks_y_no_confia_en_osc() {
+        let dir = std::env::temp_dir().join(format!("flux-cwd-{}", std::process::id()));
+        let nested = dir.join("con espacios");
+        std::fs::create_dir_all(&nested).unwrap();
+        let factory = |_: SessionId,
+                       _: Arc<AtomicBool>|
+         -> Box<dyn Fn(TerminalEvent) + Send + Sync> { Box::new(|_| {}) };
+        let mut store = TabStore::new().with_shell_metadata(true);
+        let first = store.new_tab(&dir, "/bin/sh", &factory).unwrap();
+        let handle = &store.session(first).unwrap().handle;
+        handle
+            .write_input(b"cd 'con espacios' && printf '\\033]7;file:///tmp\\007'\n")
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while handle.shell_snapshot().unwrap().cwd.as_deref() != Some(Path::new("/tmp")) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let second = store
+            .split_focused(Direction::Vertical, "/bin/sh", &factory)
+            .unwrap();
+        assert_eq!(
+            store
+                .workspace
+                .active_tab()
+                .unwrap()
+                .session(second)
+                .unwrap()
+                .cwd,
+            nested
+        );
+        assert_eq!(
+            store
+                .session(second)
+                .unwrap()
+                .handle
+                .shell_directory()
+                .unwrap()
+                .path(),
+            nested
+        );
+        std::fs::remove_dir(&nested).unwrap();
+        store.focus_session(first).unwrap();
+        let fallback = store
+            .split_focused(Direction::Horizontal, "/bin/sh", &factory)
+            .unwrap();
+        assert_eq!(
+            store
+                .session(fallback)
+                .unwrap()
+                .handle
+                .shell_directory()
+                .unwrap()
+                .path(),
+            dir
+        );
+        store.shutdown_all();
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     /// Split real: el panel nuevo recibe su PTY y el foco; un fallo de spawn

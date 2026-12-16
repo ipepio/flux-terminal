@@ -1643,6 +1643,8 @@ dependencies = [
  "flux-workspace",
  "softbuffer",
  "winit",
+ "wl-clipboard-rs",
+ "x11rb",
 ]
 
 [[package]]

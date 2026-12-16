@@ -320,6 +320,7 @@ impl PanelCache {
 /// texto exacto aunque la TUI repinte bajo el resaltado.
 pub(super) struct SelectionState {
     selection: Option<Selection>,
+    click_cursor: Option<flux_terminal::SnapshotCursor>,
     session: Option<SessionId>,
     frozen_text: Option<String>,
 }
@@ -328,6 +329,7 @@ impl SelectionState {
     fn new() -> Self {
         Self {
             selection: None,
+            click_cursor: None,
             session: None,
             frozen_text: None,
         }
@@ -335,6 +337,7 @@ impl SelectionState {
 
     pub(super) fn clear(&mut self) {
         self.selection = None;
+        self.click_cursor = None;
         self.session = None;
         self.frozen_text = None;
     }
@@ -349,7 +352,13 @@ impl SelectionState {
         true
     }
 
-    pub(super) fn start(&mut self, sid: SessionId, pos: Position) {
+    pub(super) fn start(
+        &mut self,
+        sid: SessionId,
+        pos: Position,
+        cursor: Option<flux_terminal::SnapshotCursor>,
+    ) {
+        self.click_cursor = cursor;
         self.selection = Some(Selection::start_at(pos));
         self.session = Some(sid);
         self.frozen_text = None;
@@ -363,9 +372,20 @@ impl SelectionState {
         self.selection.is_some_and(|sel| sel.dragging)
     }
 
+    pub(super) fn click_cursor(&self) -> Option<flux_terminal::SnapshotCursor> {
+        self.click_cursor
+    }
+
+    pub(super) fn cancel_click(&mut self) {
+        self.click_cursor = None;
+    }
+
     pub(super) fn extend_to(&mut self, pos: Position) -> bool {
         match self.selection.as_mut() {
             Some(sel) if sel.dragging => {
+                if pos != sel.anchor {
+                    self.click_cursor = None;
+                }
                 sel.extend_to(pos);
                 true
             }
@@ -818,7 +838,7 @@ mod tests {
     fn seleccion_invalida_solo_su_sesion_y_conserva_texto_congelado() {
         let (sid, other) = sessions();
         let mut state = SelectionState::new();
-        state.start(sid, Position { row: 1, col: 2 });
+        state.start(sid, Position { row: 1, col: 2 }, None);
         state.set_frozen_text(Some(String::from("texto")));
         // Otra sesión no toca la selección ni el texto congelado.
         assert!(!state.invalidate_session(other));
@@ -835,9 +855,19 @@ mod tests {
     fn captura_al_soltar_devuelve_rango_y_congela_texto() {
         let sid = session();
         let mut state = SelectionState::new();
-        state.start(sid, Position { row: 0, col: 1 });
+        state.start(
+            sid,
+            Position { row: 0, col: 1 },
+            Some(flux_terminal::SnapshotCursor {
+                row: 0,
+                column: 8,
+                shape: flux_terminal::CursorShape::Beam,
+            }),
+        );
+        assert!(state.click_cursor().is_some());
         assert!(state.is_dragging());
         assert!(state.extend_to(Position { row: 0, col: 4 }));
+        assert!(state.click_cursor().is_none());
         let (owner, range) = state.finish_drag().expect("arrastre activo");
         assert_eq!(owner, Some(sid));
         assert_eq!(range.start, Position { row: 0, col: 1 });
@@ -890,7 +920,9 @@ mod tests {
         let sid = session();
         let mut input = InteractionState::new();
         input.set_ime_preedit(true);
-        input.selection.start(sid, Position { row: 0, col: 0 });
+        input
+            .selection
+            .start(sid, Position { row: 0, col: 0 }, None);
         input.selection.set_frozen_text(Some(String::from("x")));
         input.mouse.set_pointer(Some((10.0, 20.0)));
         input.mouse.set_scroll_extent(sid, (3, 9));

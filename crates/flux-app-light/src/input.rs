@@ -84,7 +84,7 @@ fn cursor_key(key: &Key, modifiers: ModifiersState) -> Option<u8> {
     }
 }
 
-fn cursor_bytes(final_byte: u8, app_cursor: bool) -> Vec<u8> {
+pub(crate) fn cursor_bytes(final_byte: u8, app_cursor: bool) -> Vec<u8> {
     vec![0x1b, if app_cursor { b'O' } else { b'[' }, final_byte]
 }
 
