@@ -1,6 +1,6 @@
 [package]
 name = "flux-files"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 description = "Flux P3.1: núcleo de lectura confinada de archivos (raíz fijada, openat2 y previews acotados); sin UI"
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "flux-app-light"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 description = "Flux P1.2: candidato de UI ligero (winit + softbuffer + cosmic-text) sobre flux-terminal, opt-in; no es el frontend principal"
 license = "MIT"

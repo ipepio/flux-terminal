@@ -1,10 +1,41 @@
-# Flux (nombre provisional)
+# Flux Terminal
 
-Terminal nativo para Linux sobre `alacritty_terminal` =0.26.0. El frontend
-baseline es GPUI (`gpui` + `gpui_platform` =0.3.0); existe además un
-candidato ligero opt-in (`flux-app-light`), aún no frontend por defecto.
+Terminal nativo para Linux con pestañas, paneles divididos, búsqueda en el
+historial, temas y explorador de archivos de solo lectura. El paquete Linux de
+**v0.0.1** contiene `flux-app-light` sin el agente opcional. No requiere Rust,
+una cuenta ni un servicio en la nube para usarlo.
 
-## Estructura
+## Instalar v0.0.1 en Linux x86_64
+
+Descarga `flux-terminal-0.0.1-linux-x86_64.tar.gz` y `SHA256SUMS` de la
+[publicación en GitHub](https://github.com/ipepio/flux-terminal/releases/tag/v0.0.1).
+Necesitas **glibc 2.39 o posterior** (por ejemplo, Ubuntu 24.04), un entorno
+Wayland o X11 con sus bibliotecas de escritorio, una fuente monoespaciada y Bash.
+El explorador de archivos requiere `openat2` (Linux 5.6 o posterior).
+
+En un directorio nuevo con ambos archivos, verifica la descarga e instala
+para tu usuario, sin `sudo`:
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf flux-terminal-0.0.1-linux-x86_64.tar.gz &&
+  cd flux-linux &&
+  bash scripts/install-linux.sh --release-dir ./bin
+```
+
+Abre **Flux Terminal** desde el menú si `~/.local/bin` está en el `PATH` de
+la sesión, o ejecuta `~/.local/bin/flux-app-light`. Para probarlo sin instalar,
+ejecuta `./bin/flux-app-light` desde `flux-linux/`. Si ya tienes Flux instalado,
+añade `--force` al comando del instalador para actualizarlo sin sustituir tu
+`config.toml`.
+
+## Compilar desde el código fuente
+
+El núcleo usa `alacritty_terminal` =0.26.0. Se conserva GPUI (`gpui` +
+`gpui_platform` =0.3.0) como referencia del workspace. La descarga anterior
+corresponde a la variante ligera; GPUI y la CLI del agente se compilan aparte.
+
+### Estructura
 
 - `crates/flux-terminal`: núcleo PTY sin UI (una sola PTY vía Alacritty).
 - `crates/flux-app`: ventana nativa GPUI (Wayland/X11) sobre el núcleo
@@ -15,7 +46,7 @@ candidato ligero opt-in (`flux-app-light`), aún no frontend por defecto.
 - `crates/flux-files`: listado y preview de solo lectura bajo una raíz confinada.
 - `crates/flux-agent`: cliente de texto SSE opt-in, separado de las PTYs.
 
-## Uso
+### Uso desde el repositorio
 
 ```sh
 cargo run --locked -p flux-app           # ventana GPUI (baseline)
@@ -24,9 +55,9 @@ cargo run --locked -p flux-app-light     # candidato ligero (opt-in)
 cargo run --locked -p flux-app-light -- --config ./config/default.toml --layout ./flux-layout.json
 ```
 
-### Instalar como aplicación de usuario
+### Instalar desde el repositorio
 
-Compila el binario Release y ejecútalo con el instalador local (sin `sudo` ni red):
+Tras `cargo fetch --locked`, compila e instala sin `sudo` ni red:
 
 ```sh
 cargo build --offline --locked --release -p flux-app-light
@@ -42,7 +73,9 @@ PNG `~/.local/share/icons/hicolor/512x512/apps/com.flux.Terminal.png`, SVG a col
 inicial de configuración en `~/.config/flux/config.toml` solo si aún no existe.
 `--force` actualiza el binario y el lanzador conservando la configuración del
 usuario; `--release-dir DIR` permite instalar desde otro directorio de binarios.
-El paquete `scripts/package-linux.sh` incluye ambas entradas `.desktop` y los tres iconos (`com.flux.Terminal.png`, `com.flux.Terminal.svg` y `com.flux.Terminal-symbolic.svg`).
+Para empaquetar este binario sin `agent-ui`, usa `bash scripts/package-linux.sh --light target/release flux-terminal-0.0.1-linux-x86_64.tar.gz`. El empaquetador utiliza el binario ya compilado. Sin `--light` genera el paquete de desarrollo del workspace, que requiere los tres ejecutables.
+
+## Uso y personalización
 
 En `flux-app-light` la primera fila (42 px lógicos) contiene pestañas
 incrustadas y contiguas a toda altura (`+`, `×`, doble clic para renombrar) y,
@@ -171,6 +204,10 @@ una sesión nueva: [`HANDOFF.md`](HANDOFF.md).
 
 ## Licencia
 
-Los manifests propios declaran MIT, sin un archivo LICENSE global. Los
-forks conservan sus licencias en `vendor/`; el tarball local incluye sus
-avisos e inventario de licencias declaradas. Falta revisar redistribución.
+El código propio de Flux Terminal se publica bajo la [licencia MIT](LICENSE).
+Los componentes de terceros conservan sus licencias. El paquete `--light`
+incluye `cargo-license-inventory.tsv`, los avisos en `licenses/` y la
+[procedencia de los parches locales](vendor/README.md). La licencia de
+[HarfRust 0.5.2](https://github.com/harfbuzz/harfrust/blob/efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca/LICENSE)
+se conserva en `packaging/licenses/` porque el crate publicado no la incluye.
+El inventario no sustituye una auditoría legal.

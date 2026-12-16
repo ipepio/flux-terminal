@@ -1613,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "flux-agent"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "flux-app"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "flux-terminal",
  "gpui",
@@ -1633,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "flux-app-light"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "arboard",
  "cosmic-text",
@@ -1647,21 +1647,21 @@ dependencies = [
 
 [[package]]
 name = "flux-files"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "flux-terminal"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
 ]
 
 [[package]]
 name = "flux-workspace"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "rustix 1.1.6",
  "serde",

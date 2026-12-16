@@ -1,6 +1,6 @@
 [package]
 name = "flux-workspace"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 description = "Flux P2.1: modelo puro del multiplexer (tabs/sesiones/splits) y persistencia versionada; sin UI ni PTYs"
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "flux-terminal"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 description = "Flux P0: núcleo de terminal PTY (alacritty_terminal), sin UI"
 license = "MIT"

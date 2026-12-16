@@ -1,5 +1,9 @@
 # Roadmap
 
+## Distribución 0.0.1 — Linux x86_64
+
+Primera [release de Flux Terminal](https://github.com/ipepio/flux-terminal/releases/tag/v0.0.1): variante ligera sin agente, compilada en Ubuntu 24.04 aislado, con instalador por usuario, iconos, configuración, licencias y `SHA256SUMS`. Se mantiene el baseline GPUI del [ADR 0001](adr/0001-linux-terminal-stack.md). [Requisitos, pruebas e incidencias](development/p6-validation.md#v001--linux-x86_64). El siguiente objetivo es evaluar macOS con hardware real. No hay un binario macOS en esta versión.
+
 ## Rework de mantenibilidad
 
 **R-1 a R7 completadas** en `flux-app-light`: [contratos y mapa](architecture.md), [reglas de trabajo](development/orchestration.md), [entregas y métricas](development/rework.md). Entrada por propietario, estado y ciclo de vida separados, pintor común, drawer y modales por responsabilidades, pipeline de frame y rejilla modular. El frontend predeterminado sigue siendo GPUI. No se ampliaron los permisos del agente ni se añadieron dependencias.
@@ -241,7 +245,4 @@ P0 validado; P1–P5 con su alcance integrado completo (V1+V2, S1–S5 y acabado
   (`scripts/check.sh` 237+186, 31 smokes, tarball `e3d35202...`) y Ubuntu 24.04
   aislado (`scripts/check.sh` 237+186, `xvfb`, tarball `cea1ac5a...`).
 - Modo compacto y renderer tras `deb9fcb`: Arch y Ubuntu aislado, 238 pruebas del workspace y 187 de `flux-app-light --features agent-ui` (167 comunes), más benchmark manual en Arch. Tiempo de dibujo sintético 144×36: 9,925 → 1,140 ms. CPU del padre en 100 actualizaciones: 800 → 170 ms en Wayland y 720 → 170 ms en XWayland. [Metodología y límites](development/p6-validation.md#interfaz-compacta-y-caché-de-glifos-comparación-con-deb9fcb).
-- Brechas honestas que siguen fuera de verificación local: CI remota en GitHub
-  (repo sin remoto), accesibilidad AT-SPI del candidato ligero, sesión de
-  escritorio Ubuntu/GNOME interactiva, Xorg en hardware, auditoría legal de
-  redistribución/`LICENSE` global y pruebas contra proveedor cloud real.
+- Siguen pendientes la accesibilidad AT-SPI del candidato ligero, la sesión de escritorio Ubuntu/GNOME interactiva, Xorg en hardware, la auditoría legal de redistribución y las pruebas contra proveedor cloud real. La CI de Linux ya se ejecuta en GitHub y el código propio cuenta con `LICENSE` MIT.

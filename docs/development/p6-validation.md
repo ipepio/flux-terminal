@@ -1,5 +1,26 @@
 # P6 — Validación local de Flux en Linux
 
+## v0.0.1 — Linux x86_64
+
+`flux-terminal-0.0.1-linux-x86_64.tar.gz` contiene solo `flux-app-light` como ejecutable de Flux, sin `agent-ui`. El SHA-256 del archivo es `c17c6a2c27bf8cf4e8df35db4bd064c810a1d83f0a2766eb49e5eabef74a67da`. El ELF se compiló con Rust 1.100.1 en Ubuntu 24.04.5 aislado (`x86_64-unknown-linux-gnu`); el símbolo de glibc más reciente exigido es `GLIBC_2.39`. No se ofrece un binario universal Linux. Ver [instalación y requisitos](../../README.md#instalar-v001-en-linux-x86_64).
+
+- Arch y Ubuntu aislado: `cargo fetch --locked --offline --target x86_64-unknown-linux-gnu` con caché preparada, `FLUX_OFFLINE=1 bash scripts/check.sh`, 281 pruebas del workspace y 234 de `flux-app-light --features agent-ui` (se solapan; un benchmark ignorado por variante), CLI SSE con loopback y Xvfb. La [CI del commit base](https://github.com/ipepio/flux-terminal/actions/runs/49763997483) pasó en GitHub. RustSec local `9af89d8dc`: cinco advertencias de mantenimiento, ninguna vulnerabilidad reportada por esa instantánea.
+- Arch, compositor anidado: 34 escenarios sobre el binario de distribución y cuatro sobre un binario separado con `agent-ui`. Pasaron 35/38 a la primera. En Wayland, `ROUTING` detectó un pegado inesperado en la prueba sobre la barra y `SCROLL` no observó la fila esperada al volver al final. En XWayland `PI_SELECTION` no observó el inicio de la sonda. Los tres pasaron en tres repeticiones por escenario sin cambios. No se aisló la causa; no se consideran pruebas deterministas. No se probó GNOME interactivo ni Xorg físico.
+- Paquetes `--light` y de desarrollo generados dos veces en cada entorno, idénticos dentro del mismo entorno con los mismos binarios de entrada. El paquete Ubuntu incluye inventario de 134 paquetes (cuatro propios), avisos de 130 crates de terceros y los de la biblioteca estándar Rust. El empaquetador avisa si el toolchain no suministra `COPYRIGHT-library.html`, como en Arch. No equivale a una auditoría legal ni a demostrar builds independientes idénticos.
+- Verificados el SHA-256, la extracción, el binario y la instalación en hogares temporales de ambos entornos, `desktop-file-validate`, el rechazo de colisiones y la conservación de la configuración en la actualización. Xvfb pasó también con el binario instalado desde el tarball Ubuntu.
+
+Para preparar el paquete desde la raíz, tras llenar la caché y validar `scripts/check.sh`, compilar expresamente la variante ligera por separado. El inventario describe esa variante de Cargo, no inspecciona el ELF proporcionado.
+
+```sh
+cargo build --offline --locked --release -p flux-app-light
+archivo=flux-terminal-0.0.1-linux-x86_64.tar.gz
+SOURCE_DATE_EPOCH=0 bash scripts/package-linux.sh --light target/release "$archivo"
+sha256sum "$archivo" > SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+## Resultados históricos de P6
+
 **Resultado:** gate local de compilación, regresiones, benchmarks y empaquetado pasado en Arch Linux x86_64 y en entorno aislado Ubuntu 24.04.5 LTS (`GLIBC 2.39`) tras integrar V1+V2, S1–S5, el acabado visual U1–U5 (tema/config personalizable, chrome 1:1 con iconos y botones clicables, árbol multinivel, paleta unificada y tarjetas de agente/bloques), el modal de Ajustes con vista previa en vivo y persistencia TOML atómica, el scrollback reforzado (barra arrastrable, teclado y Shift+rueda) y el mouse reporting SGR/X10 para TUI con selección local Shift+arrastrar, sin dependencias Cargo nuevas. Esto no certifica escritorio Ubuntu/GNOME interactivo, Xorg en hardware ni CI remota en GitHub. GPUI sigue como baseline y `flux-app-light` (con `--features agent-ui` aparte) es opt-in.
 
 ## R7 — Validación del rework
@@ -41,7 +62,7 @@ Verificado en un `HOME` temporal: instalación nueva con modos `755/644/600`, co
 
 Cierre de una pestaña inactiva desde ×: `close_tab_by_index` solicita repintado aunque la pestaña visible no cambie; se añade guard puro de 450 ms / tolerancia 4 px para ignorar un segundo Close repetido en la misma zona (Select, `+`, otras posiciones y teclado no se bloquean). `TABCLOSE` cubre ahora cerrar la pestaña 2 mientras la 3 está activa, conservar PIDs/PTY de 1 y 3, comprobar que el segundo clic inmediato no cierra la 3 y cerrar después otra pestaña en coordenada distinta, en Wayland y XWayland anidados. La barra superior pasa a 42 px lógicos con pestañas incrustadas y contiguas a toda altura (sin huecos, ancho máximo 200, acento superior de 2 px y separador derecho como el estilo anterior) y botones de herramientas de 28×28 (radio 7) compartiendo geometría con el hit-test; el botón `+` ocupa 28 px inmediatamente tras la última pestaña; revisión posterior `822e824` restauró las pestañas incrustadas tras comprobar que las tarjetas separadas no gustaban. la paleta fija una geometría única (`PaletteGeometry`) con búsqueda `cell_height+24`, filas `max(cell_height+14, 30)`, padding de lista 6, tarjeta radio 14 y selección redondeada radio 7.
 
-Arch: `cargo fmt --all -- --check`, Clippy estricto, 278 pruebas workspace y 231 con `agent-ui` (207 + 231 menos 205 comunes = 302 distintas). Tras restaurar las pestañas incrustadas, 21 escenarios GUI sobre el binario instalado (10×2: `TABCLOSE`, `CLIP`, `SETTINGS`, `SCROLL`, `MOUSE`, `SPLITS`, `PI_SELECTION`, `ROUTING`, `TABS`, `LAYOUT`, más Xvfb) pasaron. Los 35 escenarios por defecto y 4 de `agent-ui` anteriores también habían pasado con la variante de tarjetas. `ROUTING` y `CLIP` XWayland tuvieron fallos transitorios de foco/observación en alguna pasada; las repeticiones y la matriz final pasaron. El binario instalado se actualizó con `--force` conservando la configuración. La nueva altura de chrome no se midió de nuevo para rendimiento; el cambio es de UI/geometría.
+Arch: `cargo fmt --all -- --check`, Clippy estricto, 278 pruebas workspace y 231 con `agent-ui` (278 + 231 menos 207 comunes = 302 distintas). Tras restaurar las pestañas incrustadas, 21 escenarios GUI sobre el binario instalado (10×2: `TABCLOSE`, `CLIP`, `SETTINGS`, `SCROLL`, `MOUSE`, `SPLITS`, `PI_SELECTION`, `ROUTING`, `TABS`, `LAYOUT`, más Xvfb) pasaron. Los 35 escenarios por defecto y 4 de `agent-ui` anteriores también habían pasado con la variante de tarjetas. `ROUTING` y `CLIP` XWayland tuvieron fallos transitorios de foco/observación en alguna pasada; las repeticiones y la matriz final pasaron. El binario instalado se actualizó con `--force` conservando la configuración. La nueva altura de chrome no se midió de nuevo para rendimiento; el cambio es de UI/geometría.
 
 ## Reproducir
 
@@ -55,7 +76,7 @@ bash scripts/package-linux.sh target/release /tmp/flux-local.tar.gz
 bash scripts/install-linux.sh --release-dir target/release   # opcional: app de usuario
 ```
 
-La CI Linux compila, prueba, crea un tarball local y ejecuta RustSec en `ubuntu-24.04`. Está configurada, pero **no se ejecutó en GitHub** en esta copia sin remoto. El tarball de Arch se valida en Arch; no es una distribución portable entre versiones de glibc. No instala ni sobrescribe archivos y no se publica. Incluye la entrada `.desktop`, los binarios Release, `config/default.toml`, los hooks `contrib/flux.{bash,zsh,fish}` y un inventario de licencias declaradas por Cargo; ese inventario no sustituye la revisión de redistribución, fuentes, licencias y avisos transitivos.
+La CI Linux compila, prueba, crea un tarball local y ejecuta RustSec en `ubuntu-24.04`. En el corte inicial aún no había remoto; la CI ya se ejecuta en GitHub. El tarball de Arch se valida en Arch; no es una distribución portable entre versiones de glibc. No instala ni sobrescribe archivos y no se publica. Incluye la entrada `.desktop`, los binarios Release, `config/default.toml`, los hooks `contrib/flux.{bash,zsh,fish}` y un inventario de licencias declaradas por Cargo; ese inventario no sustituye la revisión de redistribución, fuentes, licencias y avisos transitivos.
 
 ### Compatibilidad probada
 

@@ -1,6 +1,6 @@
 [package]
 name = "flux-agent"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 description = "Opt-in OpenAI-compatible streaming client for Flux"
 license = "MIT"
