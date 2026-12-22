@@ -24,6 +24,14 @@ pub(super) const CLOSE_WIDTH: i32 = 22;
 /// Una pestaña comprimida debe poder seleccionarse sin riesgo de cerrarla.
 pub(super) const MIN_CLOSE_SLOT: i32 = 26 + CLOSE_WIDTH;
 
+/// macOS integra la barra de título en el contenido (fullsize content view +
+/// titlebar transparente), así que los botones de ventana flotan sobre esta
+/// chrome: la tabbar reserva su hueco a la izquierda.
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_INSET_LOGICAL: f64 = 78.0;
+#[cfg(target_os = "macos")]
+const TITLEBAR_HEIGHT_LOGICAL: f64 = 28.0;
+
 const TOAST_HEIGHT: i32 = 30;
 const TOAST_PAD_X: i32 = 14;
 const TOAST_MARGIN: i32 = 10;
@@ -34,6 +42,9 @@ const TOAST_MARGIN: i32 = 10;
 #[derive(Debug, PartialEq, Eq)]
 pub struct ChromeLayout {
     pub tabbar: Option<PixelRect>,
+    /// macOS sin tabbar: banda superior del alto de la barra de título para
+    /// que los botones de ventana no pisen el terminal.
+    pub titlebar: Option<PixelRect>,
     pub crumbbar: Option<PixelRect>,
     pub statusbar: Option<PixelRect>,
     pub workspace: PixelRect,
@@ -70,11 +81,22 @@ pub fn compute_layout_with(
     };
     let row_h = f64::from(metrics.cell_height.max(1.0).floor());
     let band = |logical: f64| (logical * scale_factor).round().max(row_h + 4.0) as i32;
+    // Botones de ventana y alto mínimo de la barra de título (0 fuera de macOS).
+    #[cfg(target_os = "macos")]
+    let (traffic_inset, titlebar_h) = (
+        (TRAFFIC_LIGHTS_INSET_LOGICAL * scale_factor).round() as i32,
+        band(TITLEBAR_HEIGHT_LOGICAL),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (traffic_inset, titlebar_h) = (0, 0);
     let tabbar_h = if ui.show_tabbar {
-        band(TABBAR_HEIGHT_LOGICAL)
+        band(TABBAR_HEIGHT_LOGICAL).max(titlebar_h)
     } else {
         0
     };
+    // Sin tabbar, la franja de botones conserva su propia banda.
+    let titlebar_band_h = if tabbar_h == 0 { titlebar_h } else { 0 };
+    let top_y1 = tabbar_h.max(titlebar_band_h);
     // Si se oculta la barra inferior, la ruta conserva su propia fila.
     let crumbbar_h = if ui.show_crumbbar && !(ui.compact && ui.show_statusbar) {
         band(CRUMBBAR_HEIGHT_LOGICAL)
@@ -92,10 +114,11 @@ pub fn compute_layout_with(
         0
     };
     // Colapso total si no quedan al menos 4 filas útiles de terminal.
-    let min_height = f64::from(tabbar_h + crumbbar_h + statusbar_h) + 4.0 * row_h;
+    let min_height = f64::from(top_y1 + crumbbar_h + statusbar_h) + 4.0 * row_h;
     if width == 0 || height == 0 || f64::from(height) < min_height {
         return ChromeLayout {
             tabbar: None,
+            titlebar: None,
             crumbbar: None,
             statusbar: None,
             workspace: frame,
@@ -103,14 +126,22 @@ pub fn compute_layout_with(
         };
     }
 
-    let crumbbar_y1 = tabbar_h + crumbbar_h;
+    let crumbbar_y0 = top_y1;
+    let crumbbar_y1 = crumbbar_y0 + crumbbar_h;
     ChromeLayout {
+        // El fondo de la tabbar se pinta desde x=0: el hueco de los botones
+        // queda del mismo color de chrome.
         tabbar: (tabbar_h > 0).then_some(PixelRect {
+            x0: frame.x0 + traffic_inset,
             y1: tabbar_h,
             ..frame
         }),
+        titlebar: (titlebar_band_h > 0).then_some(PixelRect {
+            y1: titlebar_band_h,
+            ..frame
+        }),
         crumbbar: (crumbbar_h > 0).then_some(PixelRect {
-            y0: tabbar_h,
+            y0: crumbbar_y0,
             y1: crumbbar_y1,
             ..frame
         }),
@@ -227,6 +258,22 @@ pub enum TabHit {
     NewTab,
     CommandPalette,
     Settings,
+    Background,
+}
+
+impl ChromeLayout {
+    /// Los controles tienen prioridad sobre la zona de arrastre. El fondo
+    /// incluye la franja bajo los botones nativos si AppKit nos entrega el clic.
+    pub fn top_hit(&self, count: usize, x: i32, y: i32, tools: bool) -> Option<TabHit> {
+        let bar = self.tabbar.or(self.titlebar)?;
+        let band = PixelRect { x0: 0, ..bar };
+        if !band.contains(x, y) {
+            return None;
+        }
+        self.tabbar
+            .and_then(|tabs| tabbar_hit(tabs, count, x, y, tools))
+            .or(Some(TabHit::Background))
+    }
 }
 
 pub fn tabbar_hit(bar: PixelRect, count: usize, x: i32, y: i32, tools: bool) -> Option<TabHit> {

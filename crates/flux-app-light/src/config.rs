@@ -85,7 +85,9 @@ impl Shortcut {
         };
         for part in prefix.split('+') {
             let flag = match part {
-                "Ctrl" => &mut shortcut.ctrl,
+                // `Cmd` es el mismo modificador principal que `Ctrl`, pero
+                // escrito como se muestra en macOS.
+                "Ctrl" | "Cmd" | "Command" => &mut shortcut.ctrl,
                 "Shift" => &mut shortcut.shift,
                 "Alt" => &mut shortcut.alt,
                 _ => return None,
@@ -139,12 +141,32 @@ impl Shortcut {
         repeat: bool,
         modifiers: ModifiersState,
     ) -> bool {
-        state.is_pressed()
-            && !repeat
+        if !state.is_pressed() || repeat {
+            return false;
+        }
+        // El campo `ctrl` del atajo es el modificador principal de UI: Ctrl en
+        // Linux, Cmd (Super) en macOS. El otro queda excluido siempre.
+        #[cfg(target_os = "macos")]
+        let primary_ok = self.ctrl == modifiers.super_key()
+            && !modifiers.control_key()
+            && modifiers.alt_key() == self.alt;
+        #[cfg(not(target_os = "macos"))]
+        let primary_ok = self.ctrl == modifiers.control_key()
             && !modifiers.super_key()
-            && self.ctrl == modifiers.control_key()
-            && self.shift == modifiers.shift_key()
-            && self.alt == modifiers.alt_key()
+            && modifiers.alt_key() == self.alt;
+        // En macOS `Shift` es opcional para letras (Cmd+T == Cmd+Shift+T).
+        // Shift es opcional solo cuando el gesto usa el modificador principal
+        // (Cmd): Cmd+T y Cmd+Shift+T son el mismo gesto. Con Alt se exige
+        // exactitud para no robar combinaciones a la PTY.
+        #[cfg(target_os = "macos")]
+        let shift_ok = match self.key {
+            ShortcutKey::Character(_) if self.ctrl => true,
+            _ => self.shift == modifiers.shift_key(),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let shift_ok = self.shift == modifiers.shift_key();
+        primary_ok
+            && shift_ok
             && match (self.key, key) {
                 (ShortcutKey::Named(expected), Key::Named(actual)) => expected == *actual,
                 (ShortcutKey::Character(expected), Key::Character(actual)) => {
@@ -164,7 +186,12 @@ impl Shortcut {
     /// (sin Super), una tecla ASCII gráfica o una Named soportada por el
     /// parser TOML.
     pub fn from_event(key: &Key, base: &Key, modifiers: ModifiersState) -> Option<Self> {
-        if modifiers.super_key() || (!modifiers.control_key() && !modifiers.alt_key()) {
+        // En macOS el modificador principal es Cmd; en Linux es Ctrl.
+        #[cfg(target_os = "macos")]
+        let (primary, other) = (modifiers.super_key(), modifiers.control_key());
+        #[cfg(not(target_os = "macos"))]
+        let (primary, other) = (modifiers.control_key(), modifiers.super_key());
+        if other || (!primary && !modifiers.alt_key()) {
             return None;
         }
         let shortcut_key = match base {
@@ -186,7 +213,7 @@ impl Shortcut {
             _ => return None,
         };
         Some(Self {
-            ctrl: modifiers.control_key(),
+            ctrl: primary,
             shift: modifiers.shift_key(),
             alt: modifiers.alt_key(),
             key: shortcut_key,
@@ -233,8 +260,12 @@ fn supported_named(key: NamedKey) -> bool {
 
 impl std::fmt::Display for Shortcut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        #[cfg(target_os = "macos")]
+        let primary_label = "Cmd+";
+        #[cfg(not(target_os = "macos"))]
+        let primary_label = "Ctrl+";
         for (enabled, label) in [
-            (self.ctrl, "Ctrl+"),
+            (self.ctrl, primary_label),
             (self.shift, "Shift+"),
             (self.alt, "Alt+"),
         ] {
@@ -351,7 +382,6 @@ impl Default for AppConfig {
 ))]
 fn load_file(path: &Path) -> io::Result<AppConfig> {
     use std::fs::OpenOptions;
-    use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
 
     const O_NOFOLLOW: i32 = if cfg!(target_arch = "aarch64") {
@@ -364,6 +394,39 @@ fn load_file(path: &Path) -> io::Result<AppConfig> {
         .read(true)
         .custom_flags(O_NOFOLLOW | O_NONBLOCK)
         .open(path)?;
+    read_config_file(file)
+}
+
+/// macOS: `O_NOFOLLOW` y `O_NONBLOCK` son estables en la ABI de Darwin
+/// (`libc` los expone sin adivinar valores).
+#[cfg(target_os = "macos")]
+fn load_file(path: &Path) -> io::Result<AppConfig> {
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    read_config_file(file)
+}
+
+/// Cuerpo común: solo archivos regulares, tope de 64 KiB y TOML estricto.
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "aarch64",
+            target_arch = "riscv64"
+        )
+    )
+))]
+fn read_config_file(file: std::fs::File) -> io::Result<AppConfig> {
+    use std::io::Read;
+
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("configuration must be a regular file"));
     }
@@ -378,13 +441,16 @@ fn load_file(path: &Path) -> io::Result<AppConfig> {
     parse_toml(text).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
 }
 
-#[cfg(not(all(
-    target_os = "linux",
-    any(
-        target_arch = "x86_64",
-        target_arch = "x86",
-        target_arch = "aarch64",
-        target_arch = "riscv64"
+#[cfg(not(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "aarch64",
+            target_arch = "riscv64"
+        )
     )
 )))]
 fn load_file(_: &Path) -> io::Result<AppConfig> {
@@ -574,16 +640,22 @@ pub fn save(path: &Path, config: &AppConfig) -> Result<(), String> {
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
+    // `XDG_CONFIG_HOME` manda si está definido (pruebas y setups compartidos).
     if let Some(path) = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     {
         return Some(path.join("flux/config.toml"));
     }
+    // En macOS lo idiomático es `~/Library/Application Support`.
+    #[cfg(target_os = "macos")]
+    let suffix = "Library/Application Support/flux/config.toml";
+    #[cfg(not(target_os = "macos"))]
+    let suffix = ".config/flux/config.toml";
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .map(|path| path.join(".config/flux/config.toml"))
+        .map(|path| path.join(suffix))
 }
 
 pub fn load_startup(explicit: Option<&Path>) -> AppConfig {

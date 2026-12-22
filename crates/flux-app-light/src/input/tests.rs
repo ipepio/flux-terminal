@@ -1,7 +1,32 @@
+use super::*;
+
+/// Combinación de UI esperada por la plataforma: Ctrl+Shift en Linux, Cmd+Shift
+/// en macOS (donde además Shift es opcional en letras).
+#[cfg(target_os = "macos")]
+fn ui_combo() -> ModifiersState {
+    ModifiersState::SUPER | ModifiersState::SHIFT
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ui_combo() -> ModifiersState {
+    ModifiersState::CONTROL | ModifiersState::SHIFT
+}
+
+/// Modificador de UI sin Shift (Cmd en macOS, Ctrl en Linux).
+#[cfg(target_os = "macos")]
+fn ui_plain() -> ModifiersState {
+    ModifiersState::SUPER
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ui_plain() -> ModifiersState {
+    ModifiersState::CONTROL
+}
+
 #[test]
 fn palette_shortcut_is_reserved_for_the_ui() {
     let press = ElementState::Pressed;
-    let combo = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let combo = ui_combo();
     let key = char_key("P");
     assert!(
         crate::config::Keybindings::default()
@@ -40,13 +65,11 @@ fn palette_shortcut_is_reserved_for_the_ui() {
     );
 }
 
-use super::*;
-
 #[test]
 fn blocks_shortcut_reserves_only_the_shifted_ctrl_b() {
     let press = ElementState::Pressed;
-    let ctrl = ModifiersState::CONTROL;
-    let combo = ctrl | ModifiersState::SHIFT;
+    let ctrl = ui_plain();
+    let combo = ui_combo();
     for letter in ["b", "B"] {
         let key = char_key(letter);
         assert!(
@@ -65,12 +88,22 @@ fn blocks_shortcut_reserves_only_the_shifted_ctrl_b() {
             false,
             combo
         ));
-        assert!(
-            !crate::config::Keybindings::default()
-                .blocks
-                .matches(&key, press, false, ctrl)
+        // En Linux Ctrl+B es entrada de la PTY (el gesto exige Shift). En
+        // macOS Cmd+B y Cmd+Shift+B son el mismo gesto.
+        let matches_without_shift = crate::config::Keybindings::default()
+            .blocks
+            .matches(&key, press, false, ctrl);
+        if cfg!(target_os = "macos") {
+            assert!(matches_without_shift);
+        } else {
+            assert!(!matches_without_shift);
+        }
+        // Ctrl+<letra> es entrada de la PTY en ambas plataformas (en macOS
+        // Ctrl nunca es gesto de UI).
+        assert_eq!(
+            map_keystroke(&key, Some("\x02"), ModifiersState::CONTROL),
+            bytes(b"\x02")
         );
-        assert_eq!(map_keystroke(&key, Some("\x02"), ctrl), bytes(b"\x02"));
         assert_eq!(map_keystroke(&key, Some(letter), combo), None);
     }
 }
@@ -295,7 +328,7 @@ fn unicode_sin_duplicar() {
 /// bytes para la PTY); Ctrl+C sin Shift sigue intacto (0x03).
 #[test]
 fn gestos_clipboard_y_ctrl_c_intacto() {
-    let mods_cs = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let mods_cs = ui_combo();
     let mods_c = ModifiersState::CONTROL;
     let pressed = ElementState::Pressed;
     let copy = char_key("c");
@@ -327,7 +360,7 @@ fn gestos_clipboard_y_ctrl_c_intacto() {
 #[test]
 fn search_toggle_is_not_terminal_input() {
     let key = char_key("S");
-    let combo = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let combo = ui_combo();
     let press = ElementState::Pressed;
     assert!(
         crate::config::Keybindings::default()
@@ -372,7 +405,7 @@ fn ime_commit_is_exact_utf8() {
 
 #[test]
 fn gestos_mux_no_llegan_a_la_pty_y_ctrl_z_se_conserva() {
-    let mods = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let mods = ui_combo();
     let shortcuts = [
         (
             move_tab_left_shortcut as fn(&Key, ElementState, bool, ModifiersState) -> bool,
@@ -400,7 +433,7 @@ fn gestos_mux_no_llegan_a_la_pty_y_ctrl_z_se_conserva() {
 
 #[test]
 fn gestos_de_tabs_solo_press_sin_repeat() {
-    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let ctrl_shift = ui_combo();
     let ctrl = ModifiersState::CONTROL;
     let pressed = ElementState::Pressed;
     assert!(crate::config::Keybindings::default().new_tab.matches(
@@ -449,19 +482,19 @@ fn gestos_de_tabs_solo_press_sin_repeat() {
         &Key::Named(NamedKey::PageUp),
         pressed,
         false,
-        ctrl
+        ui_plain()
     ));
     assert!(!prev_tab_shortcut(
         &Key::Named(NamedKey::PageUp),
         pressed,
         true,
-        ctrl
+        ui_plain()
     ));
     assert!(next_tab_shortcut(
         &Key::Named(NamedKey::PageDown),
         pressed,
         false,
-        ctrl
+        ui_plain()
     ));
     // Los gestos no producen bytes para la PTY...
     assert_eq!(map_keystroke(&char_key("t"), None, ctrl_shift), None);
@@ -490,7 +523,7 @@ fn gestos_de_tabs_solo_press_sin_repeat() {
 /// Shift), Ctrl+C ni portapapeles.
 #[test]
 fn gestos_de_paneles_solo_press_sin_repeat() {
-    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let ctrl_shift = ui_combo();
     let ctrl = ModifiersState::CONTROL;
     let pressed = ElementState::Pressed;
     assert!(crate::config::Keybindings::default().split_right.matches(
@@ -546,13 +579,13 @@ fn gestos_de_paneles_solo_press_sin_repeat() {
         &Key::Named(NamedKey::PageUp),
         pressed,
         false,
-        ctrl
+        ui_plain()
     ));
     assert!(!focus_prev_panel_shortcut(
         &Key::Named(NamedKey::PageUp),
         pressed,
         false,
-        ctrl
+        ui_plain()
     ));
     assert!(!crate::config::Keybindings::default().split_right.matches(
         &char_key("e"),
@@ -580,7 +613,7 @@ fn gestos_de_paneles_solo_press_sin_repeat() {
 /// Ctrl+Shift+R es de la UI (refresh manual) y no va a la PTY.
 #[test]
 fn refresh_solo_press_sin_repeat() {
-    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let ctrl_shift = ui_combo();
     let pressed = ElementState::Pressed;
     assert!(
         crate::config::Keybindings::default()
@@ -602,10 +635,34 @@ fn refresh_solo_press_sin_repeat() {
 
 /// Ctrl+Shift+A abre el compositor y Ctrl+Enter sólo se reconoce en
 /// Press y sin repeat (el envío no se repite ni viaja a la PTY).
+#[cfg(all(feature = "agent-ui", target_os = "macos"))]
+#[test]
+fn atajo_del_agente_remapeado_no_captura_ctrl_i() {
+    let config = crate::config::parse_toml("[keybindings]\nagent = \"Cmd+I\"").unwrap();
+    let key = char_key("i");
+    let pressed = ElementState::Pressed;
+    assert!(
+        config
+            .keybindings
+            .agent
+            .matches(&key, pressed, false, ModifiersState::SUPER)
+    );
+    assert!(
+        !config
+            .keybindings
+            .agent
+            .matches(&key, pressed, false, ModifiersState::CONTROL)
+    );
+    assert_eq!(
+        map_keystroke(&key, None, ModifiersState::CONTROL),
+        bytes(b"\t")
+    );
+}
+
 #[cfg(feature = "agent-ui")]
 #[test]
 fn gestos_composer_solo_press_sin_repeat() {
-    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let ctrl_shift = ui_combo();
     let pressed = ElementState::Pressed;
     assert!(crate::config::Keybindings::default().agent.matches(
         &char_key("A"),
@@ -656,7 +713,7 @@ fn gestos_composer_solo_press_sin_repeat() {
 /// teclas de navegación solo se reconocen en Press y sin repeat.
 #[test]
 fn gestos_del_drawer_solo_press_sin_repeat() {
-    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let ctrl_shift = ui_combo();
     let pressed = ElementState::Pressed;
     assert!(crate::config::Keybindings::default().toggle_drawer.matches(
         &char_key("F"),
@@ -761,11 +818,7 @@ fn ctrl_letters_map_to_control_bytes_including_v() {
         Some(vec![0x00])
     );
     assert_eq!(
-        map_keystroke(
-            &Key::Character("V".into()),
-            None,
-            ModifiersState::CONTROL | ModifiersState::SHIFT
-        ),
+        map_keystroke(&Key::Character("V".into()), None, ui_combo()),
         None
     );
 }
@@ -813,7 +866,7 @@ fn scrollback_gesture_respeta_repeat_y_modificadores() {
 #[test]
 fn settings_shortcut_solo_ctrl_coma_press_sin_repeat() {
     let press = ElementState::Pressed;
-    let ctrl = ModifiersState::CONTROL;
+    let ctrl = ui_plain();
     let comma = char_key(",");
     assert!(settings_shortcut(&comma, press, false, ctrl));
     assert!(!settings_shortcut(&comma, press, true, ctrl));
@@ -841,11 +894,17 @@ fn settings_shortcut_solo_ctrl_coma_press_sin_repeat() {
         false,
         ctrl | ModifiersState::ALT
     ));
+    // El otro modificador principal (Ctrl en macOS, Super en Linux) no
+    // activa el gesto de UI.
+    #[cfg(target_os = "macos")]
+    let other_primary = ModifiersState::CONTROL;
+    #[cfg(not(target_os = "macos"))]
+    let other_primary = ModifiersState::SUPER;
     assert!(!settings_shortcut(
         &comma,
         press,
         false,
-        ctrl | ModifiersState::SUPER
+        ctrl | other_primary
     ));
     assert!(!settings_shortcut(&char_key("."), press, false, ctrl));
 }
@@ -853,7 +912,7 @@ fn settings_shortcut_solo_ctrl_coma_press_sin_repeat() {
 #[test]
 fn atajos_de_letra_exigen_modificadores_exactos() {
     let press = ElementState::Pressed;
-    let mods = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let mods = ui_combo();
     let copy = char_key("c");
     let paste = char_key("v");
     assert!(copy_shortcut(&copy, press, false, mods));
@@ -864,12 +923,13 @@ fn atajos_de_letra_exigen_modificadores_exactos() {
         false,
         mods | ModifiersState::ALT
     ));
-    assert!(!copy_shortcut(
-        &copy,
-        press,
-        false,
-        mods | ModifiersState::SUPER
-    ));
+    // El modificador principal ajeno (Ctrl en macOS, Super en Linux) no es
+    // gesto de UI.
+    #[cfg(target_os = "macos")]
+    let other_primary = ModifiersState::CONTROL;
+    #[cfg(not(target_os = "macos"))]
+    let other_primary = ModifiersState::SUPER;
+    assert!(!copy_shortcut(&copy, press, false, mods | other_primary));
     assert!(!paste_shortcut(&paste, press, false, ModifiersState::SHIFT));
     assert!(!copy_shortcut(&char_key("cv"), press, false, mods));
 }

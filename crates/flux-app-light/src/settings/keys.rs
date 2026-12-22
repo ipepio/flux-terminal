@@ -78,6 +78,9 @@ impl SettingsState {
             return SettingsKeyOutcome::Changed;
         }
         let Some(shortcut) = Shortcut::from_event(key, base_key, modifiers) else {
+            #[cfg(target_os = "macos")]
+            self.set_error("Use Cmd or Alt plus a supported key");
+            #[cfg(not(target_os = "macos"))]
             self.set_error("Use Ctrl or Alt plus a supported key");
             return SettingsKeyOutcome::Changed;
         };

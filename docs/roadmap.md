@@ -1,6 +1,16 @@
 # Roadmap
 
+## Ventana macOS
+
+[Barra integrada](macos.md#diferencias-respecto-a-linux): doble clic para maximizar/restaurar y ajuste al soltar en el borde superior. Pruebas de gestos, coordenadas con varios monitores y separación entre controles y fondo. Falta validar en escritorio interactivo.
+
+## Agente opcional en macOS
+
+[Instalación con `--agent-ui`](macos.md#agente-opcional) separada de la variante ligera. Ajustes indica si el compositor está disponible. Probados la base `/v1`, la vista previa de la URL completa y el atajo personalizado. No se conectó a proveedores externos.
+
 ## Entrada y paneles — posterior a 0.0.1
+
+En `feature/macos` se integra `23f5bee` con [adaptadores Darwin](adr/0003-input-macos.md). Validados los splits tras `cd` y renombrado, la detección de imágenes en un portapapeles privado y el cálculo de desplazamiento por clic. Pendiente probar clic y pegado en una sesión gráfica real.
 
 `flux-app-light`: los splits heredan el directorio real de la shell local al dividir, también sin hooks; el pegado de imágenes delega `Ctrl+V` a la TUI y un clic en la línea activa mueve el cursor con flechas en editores compatibles. [Uso y límites](../README.md) · [Decisión técnica](adr/0002-input-linux.md). Sin cambios de formato del layout, de GPUI ni de permisos del agente.
 

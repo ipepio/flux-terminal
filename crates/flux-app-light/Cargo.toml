@@ -17,10 +17,18 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", 
 softbuffer = { version = "=0.4.8", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
 cosmic-text = "=0.19.0"
 arboard = { version = "=3.6.1", default-features = false, features = ["wayland-data-control"] }
-# Consultar formatos sin descargar ni decodificar imágenes (ADR 0002).
+flux-agent = { path = "../flux-agent", optional = true }
+
+# Consultar formatos sin descargar ni decodificar imágenes (ADR 0002/0003).
+[target.'cfg(target_os = "linux")'.dependencies]
 wl-clipboard-rs = "=0.9.5"
 x11rb = "=0.13.2"
-flux-agent = { path = "../flux-agent", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSEvent", "NSScreen"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSEnumerator", "NSGeometry"] }
 
 [features]
 # Compositor de texto opt-in del agente: sin esta feature, light no arrastra

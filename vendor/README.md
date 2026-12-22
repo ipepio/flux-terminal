@@ -18,6 +18,8 @@ Cargo's workspace patch table uses these directories without fetching a fork.
   logging. Disabled listeners do not allocate shell events. No PTY writer,
   process launch, live cwd mutation, or clipboard behavior is added by this
   patch.
+- Alacritty (macOS): `tty::new_in_directory` uses `fchdir` in the child for
+  splits with a verified directory descriptor. See [ADR 0003](../docs/adr/0003-input-macos.md).
 - Only buildable library source and provenance/license files are kept here.
   The upstream reference corpus, examples, and their manifest stanzas are
   omitted. This is not a pass of upstream's reference tests.

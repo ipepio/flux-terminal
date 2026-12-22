@@ -27,7 +27,17 @@ __flux_prompt() {
 # Append, never replace: foreign prompt programs keep running first and keep
 # seeing the real `$?`. Appending to an unset variable is `set -u` safe on
 # every supported bash (4.4+); `${#PROMPT_COMMAND[@]}` would not be.
-PROMPT_COMMAND+=(__flux_prompt)
+#
+# Only bash 5.1+ executes every element of an array PROMPT_COMMAND. On older
+# shells (macOS ships 3.2) the hook is appended to the scalar with `;` so it
+# actually runs while foreign prompt programs keep their order.
+if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    PROMPT_COMMAND+=(__flux_prompt)
+elif [[ -n ${PROMPT_COMMAND-} ]]; then
+    PROMPT_COMMAND="${PROMPT_COMMAND};__flux_prompt"
+else
+    PROMPT_COMMAND="__flux_prompt"
+fi
 PS0=$'\e]133;C\a'${PS0-}
 PS1=$'\\[\e]133;A\a\\]'${PS1-}$'\\[\e]133;B\a\\]'
 __flux_prompt_installed=1

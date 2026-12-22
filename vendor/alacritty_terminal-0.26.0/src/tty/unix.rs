@@ -200,6 +200,23 @@ pub fn new(config: &Options, window_size: WindowSize, window_id: u64) -> Result<
 
 /// Create a new TTY from a PTY's file descriptors.
 pub fn from_fd(config: &Options, window_id: u64, master: OwnedFd, slave: OwnedFd) -> Result<Pty> {
+    spawn_pty(config, window_id, master, slave, None)
+}
+
+/// Flux: start a split in a pinned directory, even if its name changes.
+#[cfg(target_os = "macos")]
+pub fn new_in_directory(config: &Options, size: WindowSize, id: u64, dir: File) -> Result<Pty> {
+    let pty = openpty(None, Some(&size.to_winsize()))?;
+    spawn_pty(config, id, pty.controller, pty.user, Some(dir))
+}
+
+fn spawn_pty(
+    config: &Options,
+    window_id: u64,
+    master: OwnedFd,
+    slave: OwnedFd,
+    directory: Option<File>,
+) -> Result<Pty> {
     let master_fd = master.as_raw_fd();
     let slave_fd = slave.as_raw_fd();
 
@@ -253,8 +270,12 @@ pub fn from_fd(config: &Options, window_id: u64, master: OwnedFd, slave: OwnedFd
                 return Err(Error::last_os_error());
             }
 
-            // Set working directory, ignoring invalid paths.
-            if let Some(working_directory) = working_directory.as_ref() {
+            // A captured split directory must never fall back to a replaced path.
+            if let Some(dir) = directory.as_ref() {
+                if libc::fchdir(dir.as_raw_fd()) == -1 {
+                    return Err(Error::last_os_error());
+                }
+            } else if let Some(working_directory) = working_directory.as_ref() {
                 libc::chdir(working_directory.as_ptr());
             }
 

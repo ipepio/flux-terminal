@@ -1,5 +1,11 @@
 # Flux / archo-term — relevo para la próxima sesión
 
+**Ventana macOS:** el fondo de la barra integrada permite alternar zoom con doble clic y maximizar al soltar arriba. `app/macos_titlebar.rs` usa el intervalo de AppKit y comprueba el final del arrastre aun sin `mouseUp`. Gate macOS: 282 pruebas por defecto y 243 de UI con agente; Clippy cruzado del frontend Linux. Pendiente la comprobación manual de ambos gestos.
+
+**Agente en macOS:** `bash scripts/install-macos.sh --force --agent-ui` compila en `target/macos-agent` y conserva el artefacto ligero. El compositor admite bases `/v1` y muestra la URL final en la vista previa. Gate macOS: 278 pruebas por defecto y 239 de UI con agente, sin probar proveedores externos. La UI no usa credenciales de la CLI.
+
+**`feature/macos` sobre `main` (`23f5bee`).** [Adaptación macOS](docs/adr/0003-input-macos.md): cwd por `proc_pidinfo` y `fchdir`, formatos de imagen por AppKit, clic compartido. `FLUX_OFFLINE=1 bash scripts/check-macos.sh` pasó en arm64: 278 pruebas por defecto y 237 de la UI con `agent-ui` (conjuntos solapados). Se probó el split con PTYs y la detección en un portapapeles privado, no la interacción con una TUI real.
+
 **Entrada y paneles, posterior a 0.0.1.** Integración de `feat/panel-cwd-image-paste-cursor` en `main`, sin reinstalar ni publicar. Ver [ADR 0002](docs/adr/0002-input-linux.md). `TabStore::split_focused` usa el directorio de la shell local capturado por `flux-terminal`; `clipboard/formats.rs` detecta imágenes para Ctrl+Shift+V y clic derecho sin leer píxeles. En pantalla normal, con bracketed paste y cursor visible, clic sin arrastre al soltar mueve el cursor sobre la línea lógica. Se respeta el seguimiento de ratón de la aplicación.
 
 Arch: `cargo fetch --locked --offline --target x86_64-unknown-linux-gnu` y `FLUX_OFFLINE=1 bash scripts/check.sh` pasaron (285 + 238 con `agent-ui`, un benchmark ignorado por variante). En Wayland y XWayland anidados pasaron `SPLITS` tras `cd`, `CURSOR` con inserción en Readline y `PASTE` con tres gestos de imagen. `PI_SELECTION` comprueba la selección de Pi, no el pegado. No se verificaron Pi/Claude Code completos, Xorg físico ni Ubuntu en este corte.

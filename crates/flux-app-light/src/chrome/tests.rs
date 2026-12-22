@@ -15,6 +15,37 @@ const METRICS: CellMetrics = CellMetrics {
     cell_height: 16.0,
 };
 
+#[cfg(target_os = "macos")]
+#[test]
+fn solo_el_fondo_de_la_barra_mueve_la_ventana() {
+    let layout = compute_layout(800, 600, 1.0, &METRICS);
+    let x = layout.tabbar.unwrap().x0;
+    let hit = |x| layout.top_hit(1, x, 20, true);
+    assert_eq!(hit(x + 10), Some(TabHit::Select(0)));
+    assert_eq!(hit(x + 195), Some(TabHit::Close(0)));
+    assert_eq!(hit(x + 210), Some(TabHit::NewTab));
+    assert_eq!(hit(500), Some(TabHit::Background));
+    assert_eq!(hit(750), Some(TabHit::CommandPalette));
+    assert_eq!(hit(784), Some(TabHit::Settings));
+    assert_eq!(layout.top_hit(1, 500, 42, true), None);
+
+    let hidden = compute_layout_with(
+        800,
+        600,
+        1.0,
+        &METRICS,
+        &UiConfig {
+            show_tabbar: false,
+            ..UiConfig::default()
+        },
+    );
+    assert_eq!(
+        hidden.top_hit(1, x + 10, 20, true),
+        Some(TabHit::Background)
+    );
+    assert_eq!(hidden.top_hit(1, x + 10, 28, true), None);
+}
+
 fn status(cwd: &str) -> StatusInfo<'_> {
     StatusInfo {
         cwd,
@@ -68,6 +99,22 @@ fn painter<'a>(
     }
 }
 
+/// Hueco a la izquierda de la tabbar para los botones de ventana: en macOS el
+/// contenido llega bajo la barra de título (fullsize content view).
+fn traffic_inset(scale: f64) -> i32 {
+    if cfg!(target_os = "macos") {
+        (78.0 * scale).round() as i32
+    } else {
+        0
+    }
+}
+
+/// Franja superior que ocupa la barra de título integrada de macOS cuando la
+/// tabbar está oculta (los botones de ventana siguen ahí).
+fn titlebar_band() -> i32 {
+    if cfg!(target_os = "macos") { 28 } else { 0 }
+}
+
 fn rgb(color: Color) -> u32 {
     u32::from_be_bytes([0, color.r(), color.g(), color.b()])
 }
@@ -78,7 +125,7 @@ fn layout_normal_escalado_y_colapsado() {
     assert_eq!(
         normal.tabbar,
         Some(PixelRect {
-            x0: 0,
+            x0: traffic_inset(1.0),
             y0: 0,
             x1: 800,
             y1: 42
@@ -147,7 +194,7 @@ fn configured_chrome_bands_are_independent() {
     assert_eq!(
         no_topbar.tabbar,
         Some(PixelRect {
-            x0: 0,
+            x0: traffic_inset(1.0),
             y0: 0,
             x1: 800,
             y1: 42
@@ -184,7 +231,17 @@ fn configured_chrome_bands_are_independent() {
     );
     assert_eq!(no_tabbar.tabbar, None);
     assert_eq!(no_tabbar.crumbbar, None);
-    assert_eq!(no_tabbar.workspace.y0, 0);
+    // Sin tabbar, macOS conserva la franja de los botones de ventana.
+    assert_eq!(
+        no_tabbar.titlebar,
+        (titlebar_band() > 0).then_some(PixelRect {
+            x0: 0,
+            y0: 0,
+            x1: 800,
+            y1: titlebar_band()
+        })
+    );
+    assert_eq!(no_tabbar.workspace.y0, titlebar_band());
 
     let no_crumbbar = compute_layout_with(
         800,
@@ -242,7 +299,8 @@ fn configured_chrome_bands_are_independent() {
         no_bars.workspace,
         PixelRect {
             x0: 0,
-            y0: 0,
+            // macOS mantiene la franja de botones aunque no haya bandas.
+            y0: titlebar_band(),
             x1: 800,
             y1: 480
         }
@@ -334,7 +392,11 @@ fn tabs_comparten_limites_de_pintado_y_hit_test() {
 #[test]
 fn herramientas_ocultas_no_capturan_clics_y_el_cajon_esta_abajo() {
     let layout = compute_layout(800, 600, 1.0, &METRICS);
-    let bar = layout.tabbar.unwrap();
+    // Zonas de la barra sin el hueco de botones: el test mide anchos de slot.
+    let bar = PixelRect {
+        x0: 0,
+        ..layout.tabbar.unwrap()
+    };
     assert_eq!(tabbar_hit(bar, 1, 750, 21, false), None);
     assert_eq!(tabbar_hit(bar, 1, 780, 21, false), None);
     // Sin herramientas el área de tabs es 800: slot (800-28)/4 = 193.
@@ -543,19 +605,38 @@ fn chrome_pinta_acentos_puntos_y_herramientas() {
     }
     // Pestaña activa: relleno bg a toda la altura y acento superior de 2 px;
     // la inactiva no pinta relleno. La tira es contigua y conserva separador.
-    assert_eq!(canvas.pixel(10, 0), rgb(theme::TAB_ACCENT));
-    assert_eq!(canvas.pixel(10, 1), rgb(theme::TAB_ACCENT));
-    assert_eq!(canvas.pixel(0, 4), rgb(theme::BG));
-    assert_eq!(canvas.pixel(100, 2), rgb(theme::BG));
-    assert_eq!(canvas.pixel(100, 20), rgb(theme::BG));
-    assert_eq!(canvas.pixel(100, 40), rgb(theme::BG));
-    assert_eq!(canvas.pixel(300, 4), rgb(theme::CHROME_BG));
-    assert_eq!(canvas.pixel(300, 20), rgb(theme::CHROME_BG));
-    assert_eq!(canvas.pixel(199, 20), rgb(theme::LINE));
-    assert_eq!(canvas.pixel(399, 20), rgb(theme::LINE));
+    // Las x se desplazan por el hueco de botones de ventana (macOS).
+    let bx = layout.tabbar.unwrap().x0;
+    // Linux: línea de acento en el borde superior de la pestaña.
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert_eq!(canvas.pixel(bx + 10, 0), rgb(theme::TAB_ACCENT));
+        assert_eq!(canvas.pixel(bx + 10, 1), rgb(theme::TAB_ACCENT));
+    }
+    // macOS: cápsula separada del canto y de los extremos (la chrome llega al
+    // borde de la ventana).
+    #[cfg(target_os = "macos")]
+    {
+        // Indicador corto, centrado y atenuado: no toca el canto ni los
+        // extremos de la pestaña.
+        let accent = crate::painter::blend(theme::TAB_ACCENT, theme::BG, 0.55);
+        assert_eq!(canvas.pixel(bx + 100, 0), rgb(theme::BG));
+        assert_eq!(canvas.pixel(bx + 100, 7), rgb(accent));
+        assert_eq!(canvas.pixel(bx + 2, 7), rgb(theme::BG));
+        assert_eq!(canvas.pixel(bx + 197, 7), rgb(theme::BG));
+        assert_eq!(canvas.pixel(bx + 40, 7), rgb(theme::BG));
+    }
+    assert_eq!(canvas.pixel(bx, 4), rgb(theme::BG));
+    assert_eq!(canvas.pixel(bx + 100, 2), rgb(theme::BG));
+    assert_eq!(canvas.pixel(bx + 100, 20), rgb(theme::BG));
+    assert_eq!(canvas.pixel(bx + 100, 40), rgb(theme::BG));
+    assert_eq!(canvas.pixel(bx + 300, 4), rgb(theme::CHROME_BG));
+    assert_eq!(canvas.pixel(bx + 300, 20), rgb(theme::CHROME_BG));
+    assert_eq!(canvas.pixel(bx + 199, 20), rgb(theme::LINE));
+    assert_eq!(canvas.pixel(bx + 399, 20), rgb(theme::LINE));
     assert_eq!(canvas.pixel(1, 41), rgb(theme::LINE));
     // `+` no es botón redondeado: fondo de barra en su área.
-    assert_eq!(canvas.pixel(403, 20), rgb(theme::CHROME_BG));
+    assert_eq!(canvas.pixel(bx + 403, 20), rgb(theme::CHROME_BG));
     // Cabecera de panel enfocada: punto de acento.
     let dot_y = layout.workspace.y0 + (layout.pane_header_h - DOT_SIZE) / 2;
     assert_eq!(canvas.pixel(PAD, dot_y), rgb(theme::ACCENT));

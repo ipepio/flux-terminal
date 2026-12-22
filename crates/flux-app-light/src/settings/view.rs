@@ -342,16 +342,25 @@ fn paint_action_button(
     );
 }
 
-/// Mensaje del pie: error si lo hay, recordatorio de tokens en Agente o la
-/// pista de teclas.
+/// Mensaje del pie: error, disponibilidad del agente o pista de teclas.
 fn footer_hint(state: &SettingsState, theme: &Theme) -> (String, Color) {
     if let Some(error) = state.error() {
         (error.to_string(), theme.red)
     } else if state.section() == Section::Agent {
-        (
-            "FLUX_AGENT_TOKEN is read from the environment and never saved".to_string(),
-            theme.muted,
-        )
+        if cfg!(feature = "agent-ui") {
+            (
+                format!(
+                    "{} · /v1 or /chat/completions · no token",
+                    state.draft().keybindings.agent
+                ),
+                theme.muted,
+            )
+        } else {
+            (
+                "Agent unavailable · build with --features agent-ui".into(),
+                theme.accent,
+            )
+        }
     } else {
         (
             "↑↓ select · ←→ change · Enter edit · applies live · Ctrl+S save · Esc cancel"

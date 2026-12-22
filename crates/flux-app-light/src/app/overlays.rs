@@ -128,11 +128,12 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
             };
             if !config.is_configured() {
                 *self.composer.config_error_mut() = Some(String::from(
-                    "FLUX_AGENT_ENDPOINT y FLUX_AGENT_MODEL son requeridos",
+                    "Configura el endpoint y el modelo en Ajustes → Agent",
                 ));
             } else {
                 let text = self.composer.effective_message();
-                match flux_agent::Provider::new(&config.endpoint, &config.model, None)
+                match config
+                    .provider()
                     .and_then(|provider| provider.prepare(text))
                 {
                     Ok(pending) => {

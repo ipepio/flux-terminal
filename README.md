@@ -29,6 +29,25 @@ ejecuta `./bin/flux-app-light` desde `flux-linux/`. Si ya tienes Flux instalado,
 añade `--force` al comando del instalador para actualizarlo sin sustituir tu
 `config.toml`.
 
+## macOS
+
+Flux Terminal también corre en macOS (Apple Silicon e Intel) con el mismo
+núcleo y la UI ligera. Requiere macOS 11+ y el toolchain fijado del repo.
+
+```sh
+cargo build --locked --release -p flux-app-light
+bash scripts/install-macos.sh        # Flux Terminal.app en ~/Applications
+```
+
+Los atajos de UI usan **Cmd** en macOS (`Cmd+T`, `Cmd+W`, `Cmd+C/V`, `Cmd+,`,
+`Cmd+=/-/0`, `Cmd+Q`) mientras `Ctrl+<letra>` sigue siendo entrada de la PTY.
+La configuración vive en `~/Library/Application Support/flux/config.toml` y el
+cajón de archivos usa `kqueue` en lugar de inotify. `flux-app` (GPUI) sigue
+siendo exclusivo de Linux y queda fuera del gate de macOS.
+
+Detalles, tabla de equivalencias de atajos y estado de la integración:
+[docs/macos.md](docs/macos.md). Gate local: `bash scripts/check-macos.sh`.
+
 ## Compilar desde el código fuente
 
 El núcleo usa `alacritty_terminal` =0.26.0. Se conserva GPUI (`gpui` +
@@ -43,7 +62,8 @@ corresponde a la variante ligera; GPUI y la CLI del agente se compilan aparte.
 - `crates/flux-app-light`: candidato de UI ligero (winit + softbuffer +
   cosmic-text) sobre el mismo núcleo; opt-in, no promocionado.
 - `crates/flux-workspace`: pestañas, árbol de splits y layouts JSON versionados.
-- `crates/flux-files`: listado y preview de solo lectura bajo una raíz confinada.
+- `crates/flux-files`: listado y preview de solo lectura bajo una raíz confinada
+  (`openat2` en Linux, `openat+O_NOFOLLOW` en macOS).
 - `crates/flux-agent`: cliente de texto SSE opt-in, separado de las PTYs.
 
 ### Uso desde el repositorio
@@ -118,8 +138,8 @@ los gestos fijos de clipboard/aprobación/zoom mantienen prioridad).
 - **Ajustes (`Ctrl+,`, engranaje junto a las pestañas o «Open settings» en la paleta):**
   modal con pestañas Theme, Terminal, Interface, Agent y Shortcuts. Permite
   cambiar el preset de tema, familia/tamaño/interlineado/padding/cursor/scrollback/
-  shell, toggles de bandas y gap, endpoint y modelo del LLM (nunca tokens: se leen
-  de `FLUX_AGENT_TOKEN`/entorno; las variables `FLUX_AGENT_ENDPOINT/MODEL` tienen
+  shell, toggles de bandas y gap, endpoint y modelo del LLM (sin tokens en la
+  interfaz gráfica; las variables `FLUX_AGENT_ENDPOINT/MODEL` tienen
   precedencia en runtime) y capturar atajos con Ctrl/Alt (rechaza duplicados y
   gestos fijos; `Supr` restaura el valor por defecto). Los cambios se **aplican en
   vivo** al editarlos (tema, fuente/line-height/padding, bandas, endpoint/modelo y
@@ -190,7 +210,9 @@ los gestos fijos de clipboard/aprobación/zoom mantienen prioridad).
     `FLUX_AGENT_TOKEN`) o HTTP sin credenciales en IP de loopback. Muestra
     destino, modelo y texto exactos y pide confirmación en una TTY antes del envío.
   - Compositor gráfico opt-in: `FLUX_AGENT_ENDPOINT=... FLUX_AGENT_MODEL=... cargo run --locked -p flux-app-light --features agent-ui`.
-    `Ctrl+Shift+A` abre el compositor modal como tarjeta (insignia `AGENT`,
+    En macOS se instala con `bash scripts/install-macos.sh --force --agent-ui`.
+    En la UI se admite `/v1` como base además de la URL completa de Chat Completions.
+    `Ctrl+Shift+A` (`Cmd+Shift+A` en macOS) abre el compositor modal (insignia `AGENT`,
     borrador y preview literal medido; botones clicables `Preview`, `Approve &
     Send`, `Back`, `Cancel`, `Copy` y `New/Close` equivalentes a los atajos).
     `Ctrl+I` alterna el adjunto consentido de la selección activa, desactivado por

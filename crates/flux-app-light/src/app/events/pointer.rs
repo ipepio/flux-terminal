@@ -101,6 +101,14 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
         state: ElementState,
         button: MouseButton,
     ) {
+        #[cfg(target_os = "macos")]
+        if state.is_pressed()
+            && (button != MouseButton::Left
+                || self.input_state().owner().blocks_pointer_modal()
+                || self.renaming_tab.is_some())
+        {
+            self.titlebar = Default::default();
+        }
         if button != MouseButton::Left {
             self.other_button(state, button);
             return;
@@ -331,34 +339,43 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
         px: i32,
         py: i32,
     ) -> bool {
-        if let Some(bar) = layout.tabbar
-            && bar.contains(px, py)
-        {
-            let count = self.tabs.workspace().tabs().len();
-            if let Some(hit) = chrome::tabbar_hit(bar, count, px, py, self.config.ui.show_topbar) {
-                match hit {
-                    chrome::TabHit::Select(index) => {
-                        // Doble clic sobre la pestaña: renombrado en línea de
-                        // la pestaña activa.
-                        let now = Instant::now();
-                        let double = self.tab_click.is_some_and(|(last, at)| {
-                            last == index && now.duration_since(at) < DOUBLE_CLICK
-                        });
-                        self.tab_click = Some((index, now));
-                        self.activate_tab_by_index(index);
-                        if double {
-                            self.begin_rename();
-                        }
+        let count = self.tabs.workspace().tabs().len();
+        let hit = layout.top_hit(count, px, py, self.config.ui.show_topbar);
+        #[cfg(target_os = "macos")]
+        if hit != Some(chrome::TabHit::Background) {
+            self.titlebar = Default::default();
+        }
+        if let Some(hit) = hit {
+            match hit {
+                chrome::TabHit::Background =>
+                {
+                    #[cfg(target_os = "macos")]
+                    if let Some(window) = &self.window {
+                        self.tab_click = None;
+                        self.titlebar.press(window);
                     }
-                    chrome::TabHit::Close(index) => {
-                        if self.input.tab_close.allows(Instant::now(), px, py) {
-                            self.close_tab_by_index(index, event_loop);
-                        }
-                    }
-                    chrome::TabHit::NewTab => self.new_tab(),
-                    chrome::TabHit::CommandPalette => self.open_palette(),
-                    chrome::TabHit::Settings => self.open_settings(),
                 }
+                chrome::TabHit::Select(index) => {
+                    // Doble clic sobre la pestaña: renombrado en línea de
+                    // la pestaña activa.
+                    let now = Instant::now();
+                    let double = self.tab_click.is_some_and(|(last, at)| {
+                        last == index && now.duration_since(at) < DOUBLE_CLICK
+                    });
+                    self.tab_click = Some((index, now));
+                    self.activate_tab_by_index(index);
+                    if double {
+                        self.begin_rename();
+                    }
+                }
+                chrome::TabHit::Close(index) => {
+                    if self.input.tab_close.allows(Instant::now(), px, py) {
+                        self.close_tab_by_index(index, event_loop);
+                    }
+                }
+                chrome::TabHit::NewTab => self.new_tab(),
+                chrome::TabHit::CommandPalette => self.open_palette(),
+                chrome::TabHit::Settings => self.open_settings(),
             }
             return true;
         }

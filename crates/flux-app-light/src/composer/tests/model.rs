@@ -5,6 +5,41 @@ use crate::composer::model::{
 use crate::composer::{AgentConfig, Composer, Phase};
 use crate::panes::PixelRect;
 
+#[test]
+fn base_v1_y_url_completa_muestran_el_mismo_destino_antes_de_aprobar() {
+    let mut config = preview_config();
+    for suffix in [
+        "/v1",
+        "/v1/",
+        "/v1/chat/completions",
+        "/v1/chat/completions/",
+    ] {
+        config.endpoint = format!("http://127.0.0.1:9/api{suffix}");
+        let pending = config.provider().unwrap().prepare("hola".into()).unwrap();
+        assert_eq!(
+            pending.endpoint(),
+            "http://127.0.0.1:9/api/v1/chat/completions"
+        );
+        let mut composer = Composer::new();
+        composer.open(&config);
+        composer.arm(pending);
+        assert_eq!(
+            composer.preview.as_ref().unwrap().endpoint,
+            "http://127.0.0.1:9/api/v1/chat/completions"
+        );
+        assert!(!composer.approve_enabled());
+    }
+    for endpoint in [
+        "http://example.invalid/v1",
+        "https://example.invalid/v1?x=1",
+        "https://example.invalid/v1#x",
+        "https://example.invalid/other",
+    ] {
+        config.endpoint = endpoint.into();
+        assert!(config.provider().is_err());
+    }
+}
+
 /// La aprobación depende del ajuste medido real del viewport (filas y
 /// columnas) y de un pending real.
 #[test]

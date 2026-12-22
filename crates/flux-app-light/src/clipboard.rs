@@ -28,6 +28,7 @@
 //! - No hay OSC 52 ni sincronización con el clipboard del sistema más allá
 //!   de los gestos explícitos de copia y pegado (incluido clic derecho).
 
+#[cfg_attr(target_os = "macos", path = "clipboard/formats_macos.rs")]
 mod formats;
 
 use std::sync::mpsc::{SyncSender, sync_channel};

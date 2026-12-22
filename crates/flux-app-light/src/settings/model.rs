@@ -24,6 +24,25 @@ pub const BINDINGS: [(&str, &str); 14] = [
     ("reload_config", "Reload config"),
 ];
 
+/// Gestos fijos que ningún atajo configurable puede ocupar. El prefijo es el
+/// modificador principal de la plataforma: Cmd en macOS, Ctrl en el resto.
+#[cfg(target_os = "macos")]
+pub(super) const RESERVED_SHORTCUTS: &[&str] = &[
+    "Cmd+Shift+C",
+    "Cmd+Shift+V",
+    "Cmd+=",
+    "Cmd+-",
+    "Cmd+0",
+    "Cmd+,",
+    "Cmd+PageUp",
+    "Cmd+PageDown",
+    "Cmd+Shift+PageUp",
+    "Cmd+Shift+PageDown",
+    "Cmd+Shift+ArrowLeft",
+    "Cmd+Shift+ArrowRight",
+];
+
+#[cfg(not(target_os = "macos"))]
 pub(super) const RESERVED_SHORTCUTS: &[&str] = &[
     "Ctrl+Shift+C",
     "Ctrl+Shift+V",
@@ -38,7 +57,6 @@ pub(super) const RESERVED_SHORTCUTS: &[&str] = &[
     "Ctrl+Shift+ArrowLeft",
     "Ctrl+Shift+ArrowRight",
 ];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Theme,

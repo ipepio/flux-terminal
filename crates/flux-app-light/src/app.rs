@@ -9,6 +9,8 @@ mod events;
 mod frames;
 mod layout;
 mod lifecycle;
+#[cfg(target_os = "macos")]
+mod macos_titlebar;
 mod mouse;
 mod overlays;
 mod panels;
@@ -119,6 +121,8 @@ struct App<D> {
     /// Último clic de la tabbar (índice + instante) para el doble clic que
     /// inicia el renombrado en línea.
     tab_click: Option<(usize, Instant)>,
+    #[cfg(target_os = "macos")]
+    titlebar: macos_titlebar::Titlebar,
     /// Cola acotada hacia el hilo de clipboard (push no bloqueante).
     clip_queue: SyncSender<clipboard::ClipCmd>,
     /// Compositor de texto solo de agente (opt-in `agent-ui`).

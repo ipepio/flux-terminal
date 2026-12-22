@@ -23,6 +23,19 @@ use crate::theme::Theme;
 /// Máximo de caracteres que [`draw_text`] pinta de una cadena.
 pub const TEXT_MAX_CHARS: usize = 160;
 
+#[cfg(target_os = "macos")]
+/// Mezcla lineal de `fg` sobre `bg` (`alpha` 0..=1). El búfer es opaco, así
+/// que esto es la forma de bajar la intensidad de un color de acento.
+pub fn blend(fg: Color, bg: Color, alpha: f32) -> Color {
+    let alpha = alpha.clamp(0.0, 1.0);
+    let mix = |a: u8, b: u8| (f32::from(a) * alpha + f32::from(b) * (1.0 - alpha)).round() as u8;
+    Color::rgb(
+        mix(fg.r(), bg.r()),
+        mix(fg.g(), bg.g()),
+        mix(fg.b(), bg.b()),
+    )
+}
+
 /// `Color` de cosmic-text a píxel opaco `0x00RRGGBB` (como `icons`).
 pub fn pack(color: Color) -> u32 {
     ((color.r() as u32) << 16) | ((color.g() as u32) << 8) | color.b() as u32

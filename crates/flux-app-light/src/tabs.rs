@@ -25,7 +25,7 @@ use std::process::ExitStatus;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use flux_terminal::{CoreDimensions, TerminalEvent, TerminalHandle};
+use flux_terminal::{CoreDimensions, SessionCwd, TerminalEvent, TerminalHandle};
 use flux_workspace::{Direction, SessionId, TabId, Workspace, WorkspaceError};
 
 /// Geometría inicial de la PTY hasta el primer resize real.
@@ -110,7 +110,7 @@ impl TabStore {
     ) -> io::Result<Self> {
         let mut store = Self::new().with_shell_metadata(shell_metadata);
         for session in workspace.tabs().iter().flat_map(|tab| tab.sessions()) {
-            store.spawn_session(session.id, &session.cwd, shell, factory)?;
+            store.spawn_session(session.id, SessionCwd::Path(&session.cwd), shell, factory)?;
         }
         store.workspace = workspace;
         Ok(store)
@@ -119,12 +119,12 @@ impl TabStore {
     fn spawn_session(
         &mut self,
         sid: SessionId,
-        cwd: &Path,
+        cwd: SessionCwd<'_>,
         shell: &str,
         factory: NotifyFactory<'_>,
     ) -> io::Result<()> {
         let flag = Arc::new(AtomicBool::new(false));
-        let handle = flux_terminal::spawn_session(
+        let handle = flux_terminal::spawn_session_in(
             CoreDimensions::new(INITIAL_COLUMNS, INITIAL_ROWS),
             shell,
             cwd,
@@ -193,7 +193,7 @@ impl TabStore {
             .workspace
             .focused_session()
             .expect("tab nueva con una hoja enfocada");
-        if let Err(err) = self.spawn_session(sid, cwd, shell, factory) {
+        if let Err(err) = self.spawn_session(sid, SessionCwd::Path(cwd), shell, factory) {
             // Reversión: preservar la sesión enfocada, incluso para
             // operaciones de clipboard aún pendientes de respuesta.
             let _ = self.workspace.close_tab(tab);
@@ -307,14 +307,15 @@ impl TabStore {
             .session(source.id)
             .filter(|proc| proc.exited.is_none())
             .and_then(|proc| proc.handle.shell_directory());
+        let fallback = source.cwd.clone();
         let cwd = directory
             .as_ref()
-            .map_or_else(|| source.cwd.clone(), |dir| dir.spawn_path());
+            .map_or(SessionCwd::Path(&fallback), SessionCwd::Captured);
         let new = self
             .workspace
             .split_focused_in(direction, directory.as_ref().map(|dir| dir.path()))
             .map_err(|err| io::Error::other(format!("workspace: {err:?}")))?;
-        if let Err(err) = self.spawn_session(new, &cwd, shell, factory) {
+        if let Err(err) = self.spawn_session(new, cwd, shell, factory) {
             // Reversión de topología: la rama colapsa y se conserva el foco.
             let _ = self.workspace.close_leaf(new);
             return Err(err);
@@ -671,7 +672,12 @@ mod tests {
                 let _ = tx.send(event);
             })
         };
-        let exiting = store.new_tab(&dir, "/bin/true", &factory).unwrap();
+        // macOS no trae `/bin/true`; el equivalente está en `/usr/bin/true`.
+        #[cfg(target_os = "macos")]
+        let true_shell = "/usr/bin/true";
+        #[cfg(not(target_os = "macos"))]
+        let true_shell = "/bin/true";
+        let exiting = store.new_tab(&dir, true_shell, &factory).unwrap();
         let alive = store.new_tab(&dir, "/bin/sh", &factory).unwrap();
         assert_ne!(exiting, alive);
 
@@ -701,7 +707,11 @@ mod tests {
 
     #[test]
     fn split_hereda_cd_real_sin_hooks_y_no_confia_en_osc() {
-        let dir = std::env::temp_dir().join(format!("flux-cwd-{}", std::process::id()));
+        // El kernel de macOS informa /private/var aunque TMPDIR use /var.
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("flux-cwd-{}", std::process::id()));
         let nested = dir.join("con espacios");
         std::fs::create_dir_all(&nested).unwrap();
         let factory = |_: SessionId,

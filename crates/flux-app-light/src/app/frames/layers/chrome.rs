@@ -33,7 +33,11 @@ pub(in crate::app::frames) fn render(
     scene: &Scene<'_>,
 ) {
     let layout = scene.layout;
-    if layout.tabbar.is_none() && layout.crumbbar.is_none() && layout.statusbar.is_none() {
+    if layout.tabbar.is_none()
+        && layout.titlebar.is_none()
+        && layout.crumbbar.is_none()
+        && layout.statusbar.is_none()
+    {
         return;
     }
     let workspace = scene.tabs.workspace();
@@ -88,6 +92,12 @@ pub(in crate::app::frames) fn render(
     let mut painter = canvas.painter(theme, typography);
     if let Some(tabbar) = layout.tabbar {
         chrome::render_tabbar(&mut painter, tabbar, &tabs, scene.config.ui.show_topbar);
+    }
+    // macOS sin tabbar: la franja de los botones de ventana conserva el fondo
+    // de chrome para que no aparezca el terminal debajo.
+    if let Some(titlebar) = layout.titlebar {
+        let theme = painter.theme;
+        painter.fill(titlebar, theme.chrome_bg);
     }
     if let Some(crumbbar) = layout.crumbbar {
         chrome::render_crumbbar(&mut painter, crumbbar, &status);

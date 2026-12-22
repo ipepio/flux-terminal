@@ -45,6 +45,17 @@ impl AgentConfig {
         !self.endpoint.is_empty() && !self.model.is_empty()
     }
 
+    /// Acepta una base OpenAI /v1 además del endpoint completo. El proveedor
+    /// valida la URL resultante y el preview muestra ese mismo destino.
+    pub fn provider(&self) -> Result<flux_agent::Provider, flux_agent::Error> {
+        let endpoint = self.endpoint.strip_suffix('/').unwrap_or(&self.endpoint);
+        if endpoint.ends_with("/v1") {
+            flux_agent::Provider::new(&format!("{endpoint}/chat/completions"), &self.model, None)
+        } else {
+            flux_agent::Provider::new(endpoint, &self.model, None)
+        }
+    }
+
     #[cfg(test)]
     pub fn from_env() -> Self {
         Self::from_env_with_defaults(None, None)
@@ -63,7 +74,7 @@ impl AgentConfig {
         };
         let error = if !config.is_configured() {
             Some(String::from(
-                "FLUX_AGENT_ENDPOINT y FLUX_AGENT_MODEL son requeridos; la UI no lee tokens",
+                "Configura el endpoint y el modelo en Ajustes → Agent",
             ))
         } else {
             None

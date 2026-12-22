@@ -105,6 +105,12 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
         }
         let key = &event.logical_key;
         let (state, repeat) = (event.state, event.repeat);
+        // macOS: Cmd+Q sale de la aplicación (no hay NSMenu que lo capture).
+        #[cfg(target_os = "macos")]
+        if input::quit_shortcut(key, state, repeat, self.modifiers) {
+            event_loop.exit();
+            return;
+        }
         if self.fixed_shortcuts(key, base_key, state, repeat)
             || self.configured_shortcuts(event_loop, key, base_key, state, repeat)
             || self.scrollback_shortcut(key, state, repeat)

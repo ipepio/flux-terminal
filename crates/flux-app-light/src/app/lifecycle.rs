@@ -17,6 +17,9 @@ use winit::dpi::LogicalSize;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
+#[cfg(target_os = "macos")]
+use winit::platform::macos::WindowAttributesExtMacOS;
+#[cfg(all(unix, not(target_os = "macos")))]
 use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::window::{Window, WindowId};
 
@@ -27,6 +30,33 @@ use crate::composer;
 
 use super::state::{InteractionState, PanelCache, Typography, ViewState};
 use super::{App, UiEvent};
+
+/// Directorio de arranque: el cwd real, salvo macOS-lanzado-desde-Finder.
+fn startup_directory() -> PathBuf {
+    let cwd = std::env::current_dir().expect("cwd de arranque explícito");
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    startup_directory_from(cwd, home)
+}
+
+/// Decisión pura: un cwd de raíz no es un directorio de trabajo útil cuando
+/// el `.app` se lanza desde Finder, así que se prefiere `$HOME`.
+#[cfg(target_os = "macos")]
+fn startup_directory_from(cwd: PathBuf, home: Option<PathBuf>) -> PathBuf {
+    if cwd == std::path::Path::new("/")
+        && let Some(home) = home
+    {
+        return home;
+    }
+    cwd
+}
+
+#[cfg(not(target_os = "macos"))]
+fn startup_directory_from(cwd: PathBuf, home: Option<PathBuf>) -> PathBuf {
+    let _ = home;
+    cwd
+}
 
 /// Arranque completo de la interfaz ligera: argumentos, restauración de
 /// layout, configuración inicial, bucle de eventos y persistencia final.
@@ -59,8 +89,9 @@ pub(crate) fn run() -> ExitCode {
     // infiere aquí, sin nombrar tipos de raw-window-handle.
     let context = Context::new(event_loop.owned_display_handle()).expect("contexto softbuffer");
     // Cwd explícito de arranque: jamás inferido; lo usan la primera pestaña
-    // y las nuevas.
-    let startup_cwd = std::env::current_dir().expect("cwd de arranque explícito");
+    // y las nuevas. En macOS lanzado desde Finder el cwd del proceso es `/`,
+    // que no sirve como directorio de trabajo: se usa `$HOME`.
+    let startup_cwd = startup_directory();
     let mut app = match App::new(context, proxy, startup_cwd, restored, config, config_path) {
         Ok(app) => app,
         Err(err) => {
@@ -173,6 +204,8 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
             toast: None,
             renaming_tab: None,
             tab_click: None,
+            #[cfg(target_os = "macos")]
+            titlebar: Default::default(),
             clip_queue,
             #[cfg(feature = "agent-ui")]
             composer: composer::Composer::new(),
@@ -271,13 +304,25 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> ApplicationHandler<UiEvent> 
         }
         // Coincide con packaging/com.flux.Flux.desktop: app_id en Wayland
         // y WM_CLASS en X11 comparten platform_specific.name en winit 0.30.
-        let attrs = WindowAttributesExtWayland::with_name(
-            Window::default_attributes()
-                .with_title("flux-app-light")
-                .with_inner_size(LogicalSize::new(900.0, 600.0)),
-            "com.flux.Flux",
-            "com.flux.Flux",
+        // En macOS no hay `app_id`: el bundle lo define el Info.plist.
+        let base = Window::default_attributes()
+            .with_title("flux-app-light")
+            .with_inner_size(LogicalSize::new(900.0, 600.0));
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let attrs = WindowAttributesExtWayland::with_name(base, "com.flux.Flux", "com.flux.Flux");
+        // macOS: barra de título integrada. El contenido llega hasta arriba y
+        // los botones de ventana flotan sobre nuestra tabbar (el layout les
+        // reserva el hueco); sin barra blanca ni título del sistema.
+        #[cfg(target_os = "macos")]
+        let attrs = WindowAttributesExtMacOS::with_fullsize_content_view(
+            WindowAttributesExtMacOS::with_titlebar_transparent(
+                WindowAttributesExtMacOS::with_title_hidden(base, true),
+                true,
+            ),
+            true,
         );
+        #[cfg(not(any(target_os = "macos", all(unix, not(target_os = "macos")))))]
+        let attrs = base;
         let window = Rc::new(event_loop.create_window(attrs).expect("crear ventana"));
         window.set_ime_allowed(true);
         // Scale factor real al crear la ventana: no depender de recibir un
@@ -387,17 +432,54 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> ApplicationHandler<UiEvent> 
         }
     }
 
-    /// Con un toast activo el bucle espera hasta su expiración; sin él,
-    /// espera eventos (no hay polling continuo).
+    /// Dormir hasta el próximo vencimiento; sin toast ni arrastre no hay timer.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let flow = match &self.toast {
-            Some(toast) if toast.active(Instant::now()) => ControlFlow::WaitUntil(toast.expires_at),
-            _ => ControlFlow::Wait,
-        };
-        event_loop.set_control_flow(flow);
+        let now = Instant::now();
+        let deadline = self
+            .toast
+            .as_ref()
+            .filter(|toast| toast.active(now))
+            .map(|toast| toast.expires_at);
+        #[cfg(target_os = "macos")]
+        let deadline = deadline
+            .into_iter()
+            .chain(
+                self.window
+                    .as_ref()
+                    .and_then(|window| self.titlebar.update(window, now)),
+            )
+            .min();
+        event_loop.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         self.dispatch_window_event(event_loop, event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::startup_directory_from;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn cwd_de_arranque_usa_home_solo_en_la_raiz_de_macos() {
+        let home = PathBuf::from("/Users/dev");
+        let root = PathBuf::from("/");
+        let project = PathBuf::from("/Users/dev/proj");
+        assert_eq!(
+            startup_directory_from(project.clone(), Some(home.clone())),
+            project
+        );
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                startup_directory_from(root.clone(), Some(home)),
+                Path::new("/Users/dev")
+            );
+            // Sin HOME válido se mantiene el cwd real.
+            assert_eq!(startup_directory_from(root.clone(), None), root);
+        } else {
+            assert_eq!(startup_directory_from(root.clone(), Some(home)), root);
+        }
     }
 }

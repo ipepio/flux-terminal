@@ -115,6 +115,10 @@ impl<D: winit::raw_window_handle::HasDisplayHandle> App<D> {
         if focused {
             return;
         }
+        #[cfg(target_os = "macos")]
+        {
+            self.titlebar = Default::default();
+        }
         self.input.drag.clear();
         self.input.mouse.set_scrollbar_drag(None);
         self.input.mouse.clear_report_down();

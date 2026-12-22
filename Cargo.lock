@@ -1641,6 +1641,10 @@ dependencies = [
  "flux-files",
  "flux-terminal",
  "flux-workspace",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "softbuffer",
  "winit",
  "wl-clipboard-rs",
@@ -1651,6 +1655,7 @@ dependencies = [
 name = "flux-files"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "rustix 1.1.6",
 ]
 
@@ -1659,6 +1664,7 @@ name = "flux-terminal"
 version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
+ "libc",
 ]
 
 [[package]]

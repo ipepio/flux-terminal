@@ -130,12 +130,17 @@ reload_config = "Ctrl+Shift+,"
     )
     .unwrap();
     let keys = config.keybindings;
+    // En macOS el modificador principal se muestra como `Cmd+`.
+    #[cfg(target_os = "macos")]
+    let ui = "Cmd";
+    #[cfg(not(target_os = "macos"))]
+    let ui = "Ctrl";
     for (binding, text) in [
-        (keys.command_palette, "Ctrl+Shift+P"),
-        (keys.toggle_drawer, "Ctrl+Alt+F"),
-        (keys.search, "Alt+D"),
-        (keys.new_tab, "Ctrl+PageUp"),
-        (keys.reload_config, "Ctrl+Shift+,"),
+        (keys.command_palette, format!("{ui}+Shift+P")),
+        (keys.toggle_drawer, format!("{ui}+Alt+F")),
+        (keys.search, "Alt+D".to_string()),
+        (keys.new_tab, format!("{ui}+PageUp")),
+        (keys.reload_config, format!("{ui}+Shift+,")),
     ] {
         assert_eq!(binding.to_string(), text);
     }

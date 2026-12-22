@@ -7,3 +7,6 @@ license = "MIT"
 
 [dependencies]
 alacritty_terminal = { version = "=0.26.0", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

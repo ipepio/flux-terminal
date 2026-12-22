@@ -1,0 +1,28 @@
+name: macOS checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal \
+            --component clippy,rustfmt
+      - name: Offline build and test after fetching the locked dependencies
+        run: |
+          cargo fetch --locked
+          FLUX_OFFLINE=1 bash scripts/check-macos.sh
+      - name: Package the app bundle
+        run: |
+          bash scripts/package-macos.sh target/release \
+            "$RUNNER_TEMP/Flux Terminal.app"

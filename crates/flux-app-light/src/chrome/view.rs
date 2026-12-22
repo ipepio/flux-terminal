@@ -182,7 +182,9 @@ impl Painter<'_> {
 
 pub fn render_tabbar(painter: &mut Painter<'_>, bar: PixelRect, tabs: &[TabItem<'_>], tools: bool) {
     let theme = painter.theme;
-    painter.fill(bar, theme.chrome_bg);
+    // El fondo cubre también el hueco reservado a los botones de ventana
+    // (macOS): es la misma banda de chrome, no un hueco vacío.
+    painter.fill(PixelRect { x0: 0, ..bar }, theme.chrome_bg);
     let separator = bar.y1 - 1;
     let (tabs_area, buttons) = tabbar_zones(bar, tools);
     if let Some([palette, settings]) = buttons {
@@ -195,13 +197,7 @@ pub fn render_tabbar(painter: &mut Painter<'_>, bar: PixelRect, tabs: &[TabItem<
         };
         if tab.active {
             painter.fill(rect, theme.bg);
-            painter.fill(
-                PixelRect {
-                    y1: (rect.y0 + 2).min(separator),
-                    ..rect
-                },
-                theme.tab_accent,
-            );
+            active_tab_accent(painter, rect, separator);
         }
         painter.fill(
             PixelRect {
@@ -264,8 +260,11 @@ pub fn render_tabbar(painter: &mut Painter<'_>, bar: PixelRect, tabs: &[TabItem<
         };
         painter.icon(IconKind::Close, close, 10, theme.muted);
     }
+    // La línea inferior cruza toda la banda, también el hueco de los botones
+    // de ventana (macOS): la chrome se lee como una sola barra.
     painter.fill(
         PixelRect {
+            x0: 0,
             y0: separator,
             ..bar
         },
@@ -274,6 +273,63 @@ pub fn render_tabbar(painter: &mut Painter<'_>, bar: PixelRect, tabs: &[TabItem<
     if let Some(plus) = new_tab_rect(tabs_area, tabs.len()) {
         painter.icon(IconKind::Plus, plus, 14, theme.muted);
     }
+}
+
+/// Indicador de la pestaña activa.
+///
+/// En Linux la tabbar vive bajo la decoración de la ventana, así que el acento
+/// es una línea de ancho completo en el borde superior de la pestaña. En macOS
+/// la chrome llega al canto de la ventana (barra de título integrada): la misma
+/// línea en `y = 0` parece un neón pegado al borde, así que se dibuja una
+/// cápsula corta, separada del canto y de los extremos de la pestaña.
+#[cfg(target_os = "macos")]
+fn active_tab_accent(painter: &mut Painter<'_>, rect: PixelRect, separator: i32) {
+    /// Alto de la cápsula y separación con el canto superior de la ventana.
+    const THICKNESS: i32 = 3;
+    const OFFSET_Y: i32 = 6;
+    /// Ancho máximo: un indicador corto, no una línea de lado a lado.
+    const MAX_WIDTH: i32 = 56;
+    /// Intensidad del acento: pleno sobre el canto se lee como un neón.
+    const INTENSITY: f32 = 0.55;
+
+    let theme = painter.theme;
+    let tab_width = rect.x1 - rect.x0;
+    let width = MAX_WIDTH.min(tab_width / 3);
+    if width < 12 {
+        return;
+    }
+    let x0 = rect.x0 + (tab_width - width) / 2;
+    let y0 = rect.y0 + OFFSET_Y;
+    let y1 = (y0 + THICKNESS).min(separator);
+    if y1 <= y0 {
+        return;
+    }
+    let color = painter::blend(theme.tab_accent, theme.bg, INTENSITY);
+    let clip = Some((0, 0, painter.width as i32, painter.height as i32));
+    icons::fill_rounded_rect(
+        painter.pixels,
+        painter.width,
+        painter.height,
+        x0,
+        y0,
+        x0 + width,
+        y1,
+        THICKNESS / 2,
+        pack(color),
+        clip,
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+fn active_tab_accent(painter: &mut Painter<'_>, rect: PixelRect, separator: i32) {
+    let theme = painter.theme;
+    painter.fill(
+        PixelRect {
+            y1: (rect.y0 + 2).min(separator),
+            ..rect
+        },
+        theme.tab_accent,
+    );
 }
 
 pub fn render_crumbbar(painter: &mut Painter<'_>, bar: PixelRect, status: &StatusInfo<'_>) {

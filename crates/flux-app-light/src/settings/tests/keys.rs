@@ -7,6 +7,18 @@ use crate::settings::SettingsKeyOutcome;
 use crate::settings::SettingsState;
 use crate::settings::model::{Field, Section};
 
+/// Modificadores de UI con Shift de la plataforma (Ctrl+Shift en Linux,
+/// Cmd+Shift en macOS).
+#[cfg(target_os = "macos")]
+fn ui_combo() -> ModifiersState {
+    ModifiersState::SUPER | ModifiersState::SHIFT
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ui_combo() -> ModifiersState {
+    ModifiersState::CONTROL | ModifiersState::SHIFT
+}
+
 #[test]
 fn edits_text_and_numeric_fields_with_validation() {
     let mut state = SettingsState::new();
@@ -108,39 +120,28 @@ fn shortcut_capture_validates_conflicts_and_reserved() {
     assert!(state.error().is_some());
     assert_eq!(state.capturing(), Some("new_tab"));
     // Conflicto con otra acción (Ctrl+Shift+P = palette).
-    press(
-        &mut state,
-        Key::Character("P".into()),
-        ModifiersState::CONTROL | ModifiersState::SHIFT,
-    );
+    press(&mut state, Key::Character("P".into()), ui_combo());
     assert!(
         state
             .error()
             .is_some_and(|error| error.contains("Command palette"))
     );
     // Reservado (Ctrl+Shift+C copiar).
-    press(
-        &mut state,
-        Key::Character("C".into()),
-        ModifiersState::CONTROL | ModifiersState::SHIFT,
-    );
+    press(&mut state, Key::Character("C".into()), ui_combo());
     assert!(
         state
             .error()
             .is_some_and(|error| error.contains("reserved"))
     );
     // Válido.
-    press(
-        &mut state,
-        Key::Character("Y".into()),
-        ModifiersState::CONTROL | ModifiersState::SHIFT,
-    );
+    press(&mut state, Key::Character("Y".into()), ui_combo());
     assert_eq!(state.capturing(), None);
     assert_eq!(state.error(), None);
-    assert_eq!(
-        state.draft().keybindings.new_tab.to_string(),
-        "Ctrl+Shift+Y"
-    );
+    #[cfg(target_os = "macos")]
+    let expected = "Cmd+Shift+Y";
+    #[cfg(not(target_os = "macos"))]
+    let expected = "Ctrl+Shift+Y";
+    assert_eq!(state.draft().keybindings.new_tab.to_string(), expected);
 }
 
 #[test]
@@ -251,15 +252,12 @@ fn captura_cancela_con_escape_y_restaura_default_con_delete() {
         Key::Named(NamedKey::Enter),
         ModifiersState::empty(),
     );
-    press(
-        &mut state,
-        Key::Character("Y".into()),
-        ModifiersState::CONTROL | ModifiersState::SHIFT,
-    );
-    assert_eq!(
-        state.draft().keybindings.new_tab.to_string(),
-        "Ctrl+Shift+Y"
-    );
+    press(&mut state, Key::Character("Y".into()), ui_combo());
+    #[cfg(target_os = "macos")]
+    let expected = "Cmd+Shift+Y";
+    #[cfg(not(target_os = "macos"))]
+    let expected = "Ctrl+Shift+Y";
+    assert_eq!(state.draft().keybindings.new_tab.to_string(), expected);
     press(
         &mut state,
         Key::Named(NamedKey::Enter),

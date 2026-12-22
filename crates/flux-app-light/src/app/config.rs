@@ -21,16 +21,13 @@ pub(super) fn font_zoom_key(
     state: ElementState,
     modifiers: ModifiersState,
 ) -> Option<FontZoom> {
-    if !state.is_pressed()
-        || !modifiers.control_key()
-        || modifiers.alt_key()
-        || modifiers.super_key()
-    {
+    if !state.is_pressed() || !crate::input::ui_only(modifiers) {
         return None;
     }
     if matches!(key, Key::Character(ch) if ch == "+") {
         return Some(FontZoom::Delta(1.0));
     }
+    #[cfg(not(target_os = "macos"))]
     if modifiers.shift_key() {
         return None;
     }
@@ -168,7 +165,7 @@ mod tests {
     fn font_zoom_shortcuts_do_not_capture_raw_keys_or_modified_variants() {
         let key = |value: &str| Key::Character(value.into());
         let pressed = ElementState::Pressed;
-        let ctrl = ModifiersState::CONTROL;
+        let ctrl = crate::input::ui_primary();
         let shift = ModifiersState::SHIFT;
         assert_eq!(
             font_zoom_key(&key("="), &key("="), pressed, ctrl),
@@ -204,14 +201,31 @@ mod tests {
     fn font_zoom_ignora_release_y_modificadores_extra() {
         let key = |value: &str| Key::Character(value.into());
         let pressed = ElementState::Pressed;
-        let ctrl = ModifiersState::CONTROL;
+        let ctrl = crate::input::ui_primary();
         assert_eq!(
-            font_zoom_key(&key("="), &key("="), pressed, ctrl | ModifiersState::SUPER),
+            font_zoom_key(
+                &key("="),
+                &key("="),
+                pressed,
+                ctrl | if cfg!(target_os = "macos") {
+                    ModifiersState::CONTROL
+                } else {
+                    ModifiersState::SUPER
+                }
+            ),
             None
         );
+        // En Linux Ctrl+Shift+= no es zoom (Shift es de los gestos de UI);
+        // en macOS Cmd+Shift+= sí lo es (Shift no distingue gestos).
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             font_zoom_key(&key("="), &key("="), pressed, ctrl | ModifiersState::SHIFT),
             None
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            font_zoom_key(&key("="), &key("="), pressed, ctrl | ModifiersState::SHIFT),
+            Some(FontZoom::Delta(1.0))
         );
         assert_eq!(
             font_zoom_key(&key("+"), &key("="), pressed, ctrl | ModifiersState::ALT),

@@ -26,12 +26,12 @@ pub const PANE_HEADER_BTN: i32 = 26;
 pub const TOAST_DURATION: Duration = Duration::from_millis(2200);
 pub const TOAST_MAX_CHARS: usize = 96;
 
-#[cfg(test)]
-pub use geometry::compute_layout;
 pub use geometry::{
     ChromeLayout, PaneHeaderHit, TabHit, Toast, compute_layout_with, drawer_button,
-    pane_header_hit, tab_rect, tabbar_hit, toast_rect,
+    pane_header_hit, tab_rect, toast_rect,
 };
+#[cfg(test)]
+pub use geometry::{compute_layout, tabbar_hit};
 pub use view::{
     StatusInfo, TabItem, render_crumbbar, render_inline_prompt, render_pane_header,
     render_statusbar, render_tabbar, render_toast,

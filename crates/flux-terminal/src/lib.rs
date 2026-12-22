@@ -28,7 +28,9 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::io;
 use std::io::Write as _;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -36,6 +38,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
+#[cfg(target_os = "macos")]
+mod cwd_macos;
 mod shell;
 use shell::ShellTracker;
 pub use shell::{CommandBlock, ShellSnapshot, ShellSummary};
@@ -453,6 +457,7 @@ pub struct ShellDirectory {
     path: PathBuf,
 }
 
+#[cfg(target_os = "linux")]
 fn fd_path(file: &File) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
@@ -462,12 +467,22 @@ impl ShellDirectory {
         &self.path
     }
 
+    #[cfg(target_os = "linux")]
     pub fn spawn_path(&self) -> PathBuf {
         fd_path(&self.dir)
     }
 }
 
+/// El modelo guarda una ruta; el spawn de un split conserva el descriptor.
+pub enum SessionCwd<'a> {
+    Path(&'a Path),
+    Captured(&'a ShellDirectory),
+}
+
 struct FluxTerminal {
+    #[cfg(target_os = "macos")]
+    child_proc: Option<cwd_macos::ChildProcess>,
+    #[cfg(target_os = "linux")]
     child_proc: Option<File>,
     term: Arc<FairMutex<Term<EventListener>>>,
     dims: CoreDimensions,
@@ -538,6 +553,30 @@ pub fn spawn_session(
     shell_integration: bool,
     notify: impl Fn(TerminalEvent) + Send + Sync + 'static,
 ) -> io::Result<impl TerminalHandle> {
+    spawn_session_in(cfg, shell, SessionCwd::Path(cwd), shell_integration, notify)
+}
+
+/// Como `spawn_session`, pero admite el directorio fijado de otra sesión.
+pub fn spawn_session_in(
+    cfg: CoreDimensions,
+    shell: &str,
+    directory: SessionCwd<'_>,
+    shell_integration: bool,
+    notify: impl Fn(TerminalEvent) + Send + Sync + 'static,
+) -> io::Result<impl TerminalHandle> {
+    if let SessionCwd::Path(cwd) = directory {
+        validate_cwd(cwd)?;
+    }
+    spawn_with_options(
+        cfg,
+        shell,
+        Some(directory),
+        Some(Arc::new(notify)),
+        shell_integration,
+    )
+}
+
+fn validate_cwd(cwd: &Path) -> io::Result<()> {
     if !cwd.is_absolute() || cwd.as_os_str().as_encoded_bytes().contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -550,13 +589,7 @@ pub fn spawn_session(
             "cwd is not a directory",
         ));
     }
-    spawn_with_options(
-        cfg,
-        shell,
-        Some(cwd.to_path_buf()),
-        Some(Arc::new(notify)),
-        shell_integration,
-    )
+    Ok(())
 }
 
 fn spawn_with_listener(
@@ -570,7 +603,7 @@ fn spawn_with_listener(
 fn spawn_with_options(
     cfg: CoreDimensions,
     shell: &str,
-    working_directory: Option<std::path::PathBuf>,
+    directory: Option<SessionCwd<'_>>,
     notify: Option<Arc<dyn Fn(TerminalEvent) + Send + Sync + 'static>>,
     shell_integration: bool,
 ) -> io::Result<FluxTerminal> {
@@ -581,8 +614,26 @@ fn spawn_with_options(
         cell_width: 0,
         cell_height: 0,
     };
+    // macOS: las apps GUI no heredan el PATH del usuario (ni leen ~/.zprofile),
+    // así que la shell arranca como login para tener el entorno real.
+    #[cfg(target_os = "macos")]
+    let shell_args = vec!["-l".to_string()];
+    #[cfg(not(target_os = "macos"))]
+    let shell_args = Vec::new();
+    let working_directory = match directory {
+        Some(SessionCwd::Path(path)) => Some(path.to_owned()),
+        #[cfg(target_os = "linux")]
+        Some(SessionCwd::Captured(cwd)) => {
+            let path = cwd.spawn_path();
+            validate_cwd(&path)?;
+            Some(path)
+        }
+        #[cfg(target_os = "macos")]
+        Some(SessionCwd::Captured(_)) => None,
+        None => None,
+    };
     let options = tty::Options {
-        shell: Some(Shell::new(shell.to_string(), vec![])),
+        shell: Some(Shell::new(shell.to_string(), shell_args)),
         working_directory,
         env: [
             ("TERM".to_string(), "xterm-256color".to_string()),
@@ -592,10 +643,20 @@ fn spawn_with_options(
         .collect(),
         drain_on_exit: true,
     };
+    #[cfg(target_os = "linux")]
     let pty = tty::new(&options, size, 0)?;
-    // Fijar /proc del hijo antes de que arranque el reaper: no resolver
-    // un PID potencialmente reutilizado cuando se pida el split.
+    #[cfg(target_os = "macos")]
+    let pty = match directory {
+        Some(SessionCwd::Captured(cwd)) => {
+            tty::new_in_directory(&options, size, 0, cwd.dir.try_clone()?)?
+        }
+        _ => tty::new(&options, size, 0)?,
+    };
+    // Identificar al hijo antes de arrancar el reaper para evitar PID reutilizados.
+    #[cfg(target_os = "linux")]
     let child_proc = File::open(format!("/proc/{}", pty.child().id())).ok();
+    #[cfg(target_os = "macos")]
+    let child_proc = cwd_macos::ChildProcess::capture(pty.child().id());
 
     let shell = shell_integration.then(|| Arc::new(Mutex::new(ShellTracker::default())));
     let palette = Arc::new(Mutex::new(TerminalPalette::default()));
@@ -795,6 +856,12 @@ fn scroll_to_bottom_of<U: AlacrittyEventListener>(term: &mut Term<U>) {
 }
 
 impl TerminalHandle for FluxTerminal {
+    #[cfg(target_os = "macos")]
+    fn shell_directory(&self) -> Option<ShellDirectory> {
+        self.child_proc.as_ref()?.directory()
+    }
+
+    #[cfg(target_os = "linux")]
     fn shell_directory(&self) -> Option<ShellDirectory> {
         let dir = File::open(fd_path(self.child_proc.as_ref()?).join("cwd")).ok()?;
         let path = std::fs::read_link(fd_path(&dir)).ok()?;
@@ -947,6 +1014,37 @@ mod tests {
         });
 
         term.shutdown();
+    }
+
+    #[test]
+    fn split_usa_el_directorio_capturado_aunque_se_sustituya_el_nombre() {
+        let base = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("flux-pinned-{}", std::process::id()));
+        let original = base.join("original");
+        let moved = base.join("moved");
+        std::fs::create_dir(&base).unwrap();
+        std::fs::create_dir(&original).unwrap();
+        let size = CoreDimensions::new(80, 24);
+        let mut first = spawn_session(size, "/bin/sh", &original, false, |_| {}).unwrap();
+        let captured = first.shell_directory().unwrap();
+        std::fs::rename(&original, &moved).unwrap();
+        std::fs::create_dir(&original).unwrap();
+        let mut split = spawn_session_in(
+            size,
+            "/bin/sh",
+            SessionCwd::Captured(&captured),
+            false,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(split.shell_directory().unwrap().path(), moved);
+        split.shutdown();
+        first.shutdown();
+        std::fs::remove_dir(original).unwrap();
+        std::fs::remove_dir(moved).unwrap();
+        std::fs::remove_dir(base).unwrap();
     }
 
     fn wait_until(
@@ -1116,8 +1214,12 @@ mod tests {
             .expect("source hook");
         term.write_input(b"echo PC=[${PROMPT_COMMAND[*]}]\r")
             .expect("inspeccion PROMPT_COMMAND");
+        // El separador depende de la versión de bash: array (`space`) en 5.1+,
+        // escalar con `;` en shells antiguos como el 3.2 de macOS.
         wait_until(&term, &deadline, |lines| {
-            lines.iter().any(|l| l.contains("PC=[true __flux_prompt]"))
+            lines
+                .iter()
+                .any(|l| l.contains("PC=[true") && l.contains("__flux_prompt]"))
         });
         term.write_input(b"set -eu\r").expect("set -eu");
         term.write_input(b"true\r").expect("comando exitoso");
@@ -1126,7 +1228,10 @@ mod tests {
             lines.iter().any(|l| l.contains("FLUX_HOOK_ALIVE"))
         });
         let snap = term.shell_snapshot().expect("metadata habilitada");
-        assert_eq!(snap.cwd, Some(dir.clone()), "cwd OSC 7 no llegó");
+        // macOS resuelve `/var` -> `/private/var`: la shell informa el cwd
+        // físico, así que se compara con la ruta canónica.
+        let expected_cwd = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        assert_eq!(snap.cwd, Some(expected_cwd), "cwd OSC 7 no llegó");
         assert!(snap.at_prompt || snap.running);
         term.shutdown();
 
@@ -1148,7 +1253,9 @@ mod tests {
         term.write_input(b"echo PC=[${PROMPT_COMMAND[*]}]\r")
             .expect("inspeccion PROMPT_COMMAND");
         wait_until(&term, &deadline, |lines| {
-            lines.iter().any(|l| l.contains("PC=[__flux_prompt]"))
+            lines
+                .iter()
+                .any(|l| l.contains("PC=[") && l.contains("__flux_prompt]"))
         });
         term.write_input(b"true\r").expect("comando exitoso");
         term.write_input(b"echo FLUX_HOOK_B_ALIVE\r").expect("vivo");

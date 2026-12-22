@@ -30,6 +30,20 @@ pub fn keystroke_to_bytes(
     if let Some(final_byte) = cursor_key(&event.logical_key, modifiers) {
         return Some(cursor_bytes(final_byte, app_cursor()));
     }
+    // macOS: Option es Meta aunque el layout produzca un carácter especial
+    // (Option+e debe enviar ESC e, no "´").
+    #[cfg(target_os = "macos")]
+    if modifiers.alt_key() && !modifiers.control_key() && !modifiers.super_key() {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        if let Key::Character(ch) = event.key_without_modifiers() {
+            let mut chars = ch.chars();
+            if let (Some(c), None) = (chars.next(), chars.next())
+                && c.is_ascii()
+            {
+                return Some(vec![0x1b, c as u8]);
+            }
+        }
+    }
     map_keystroke(&event.logical_key, event.text.as_deref(), modifiers)
 }
 
@@ -92,6 +106,12 @@ pub(crate) fn cursor_bytes(final_byte: u8, app_cursor: bool) -> Vec<u8> {
 fn map_keystroke(key: &Key, text: Option<&str>, modifiers: ModifiersState) -> Option<Vec<u8>> {
     if let Some(final_byte) = cursor_key(key, modifiers) {
         return Some(cursor_bytes(final_byte, false));
+    }
+    // El modificador de UI (Cmd en macOS, Super en Linux) no escribe en la
+    // PTY: si un gesto de UI no lo consumió, se descarta en vez de mandar
+    // texto.
+    if modifiers.contains(ModifiersState::SUPER) {
+        return None;
     }
     match key {
         Key::Named(NamedKey::Enter) => return Some(b"\r".to_vec()),
@@ -158,9 +178,27 @@ fn map_keystroke(key: &Key, text: Option<&str>, modifiers: ModifiersState) -> Op
         .filter(|bytes| !bytes.is_empty())
 }
 
-/// Flechas sin Ctrl/Alt (Shift se permite: selección futura, mismo CSI).
+/// Flechas sin Ctrl/Alt/Super (Shift se permite: selección futura, mismo CSI).
 fn plain_arrows(modifiers: ModifiersState) -> bool {
-    !modifiers.contains(ModifiersState::CONTROL) && !modifiers.contains(ModifiersState::ALT)
+    !modifiers.contains(ModifiersState::CONTROL)
+        && !modifiers.contains(ModifiersState::ALT)
+        && !modifiers.contains(ModifiersState::SUPER)
+}
+
+/// Gesto de salida: Cmd+Q en macOS (no hay menú de aplicación que lo capture).
+#[cfg(target_os = "macos")]
+pub fn quit_shortcut(
+    key: &Key,
+    state: ElementState,
+    repeat: bool,
+    modifiers: ModifiersState,
+) -> bool {
+    state.is_pressed()
+        && !repeat
+        && ui_only(modifiers)
+        && !modifiers.shift_key()
+        && matches!(key, Key::Character(ch) if ch.chars().count() == 1
+            && ch.chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&'q')))
 }
 
 /// Gesto de copia: Ctrl+Shift+C (la UI lo consume; no va a la PTY).
@@ -174,10 +212,8 @@ pub fn settings_shortcut(
 ) -> bool {
     state.is_pressed()
         && !repeat
-        && modifiers.control_key()
+        && ui_only(modifiers)
         && !modifiers.shift_key()
-        && !modifiers.alt_key()
-        && !modifiers.super_key()
         && matches!(key, Key::Character(ch) if ch == ",")
 }
 
@@ -306,6 +342,51 @@ pub fn move_tab_right_shortcut(
     )
 }
 
+/// Modificador principal de los gestos de UI: Cmd en macOS, Ctrl en el resto.
+/// Nunca se acepta el otro (Ctrl en macOS es de la PTY, Super en Linux no es
+/// un gesto de Flux).
+#[cfg(target_os = "macos")]
+pub fn ui_only(modifiers: ModifiersState) -> bool {
+    modifiers.super_key() && !modifiers.control_key() && !modifiers.alt_key()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn ui_only(modifiers: ModifiersState) -> bool {
+    modifiers.control_key() && !modifiers.super_key() && !modifiers.alt_key()
+}
+
+/// Modificador principal de UI sin Shift: Cmd en macOS, Ctrl en el resto.
+/// Solo lo usan las pruebas: en producción el criterio es [`ui_only`].
+#[cfg(all(test, target_os = "macos"))]
+pub fn ui_primary() -> ModifiersState {
+    ModifiersState::SUPER
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+pub fn ui_primary() -> ModifiersState {
+    ModifiersState::CONTROL
+}
+
+/// Traduce los modificadores "de UI" escritos como Ctrl en la tabla de gestos
+/// fijos al modificador real de la plataforma.
+fn platform_ui_mods(mods: ModifiersState) -> ModifiersState {
+    #[cfg(target_os = "macos")]
+    {
+        let mut out = ModifiersState::empty();
+        if mods.contains(ModifiersState::CONTROL) {
+            out |= ModifiersState::SUPER;
+        }
+        if mods.contains(ModifiersState::SHIFT) {
+            out |= ModifiersState::SHIFT;
+        }
+        out
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        mods
+    }
+}
+
 fn letter_shortcut(
     key: &Key,
     state: ElementState,
@@ -313,10 +394,13 @@ fn letter_shortcut(
     modifiers: ModifiersState,
     ch: char,
 ) -> bool {
-    if state != ElementState::Pressed
-        || repeat
-        || modifiers != (ModifiersState::CONTROL | ModifiersState::SHIFT)
-    {
+    if state != ElementState::Pressed || repeat || !ui_only(modifiers) {
+        return false;
+    }
+    // En Linux el gesto es siempre Ctrl+Shift+<letra> (Ctrl+<letra> es de la
+    // PTY). En macOS Shift es opcional: Cmd+C y Cmd+Shift+C son lo mismo.
+    #[cfg(not(target_os = "macos"))]
+    if !modifiers.shift_key() {
         return false;
     }
     matches!(key, Key::Character(c)
@@ -332,7 +416,7 @@ fn page_shortcut(
     named: NamedKey,
     mods: ModifiersState,
 ) -> bool {
-    if state != ElementState::Pressed || repeat || modifiers != mods {
+    if state != ElementState::Pressed || repeat || modifiers != platform_ui_mods(mods) {
         return false;
     }
     matches!(key, Key::Named(n) if *n == named)
